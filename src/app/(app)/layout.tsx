@@ -1,20 +1,19 @@
 import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { TopBar } from "@/components/app-shell/top-bar";
-import type { ShellUser } from "@/components/app-shell/user-menu";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
 // Every signed-in page lives in this route group and gets the app shell.
-// The sign-in page (PRO-4) will sit outside it.
-
-// Placeholder until sign-in lands in PRO-4, which will pass the real user.
-const guestUser: ShellUser = { name: "Guest" };
-
+// The sign-in page is outside it, at src/app/sign-in.
+//
+// Signed-out visitors are redirected by src/proxy.ts. The shell itself doesn't
+// read the session at the top level (that would hold up the whole page under
+// Cache Components); the user menu does, inside its own Suspense boundary.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <SidebarProvider>
       <AppSidebar />
       <SidebarInset>
-        <TopBar user={guestUser} />
+        <TopBar />
         <div className="flex flex-1 flex-col">{children}</div>
       </SidebarInset>
     </SidebarProvider>
