@@ -1,6 +1,10 @@
 // Prisma schema: https://pris.ly/d/prisma-schema
 // The connection URL lives in prisma7.config.ts (read from DATABASE_URL).
-// Models are added in PRO-3 (core data model).
+//
+// Ownership rule: every top-level row (Prompt, Folder, Category, Tag, OptimizationRun)
+// has an `ownerId`, and every query must be scoped to the signed-in user.
+// PromptVersion and PromptTag belong to a user through their Prompt.
+// A shared team library (PRO-43) can add a `workspaceId` next to `ownerId` later.
 
 generator client {
   provider = "prisma-client"
@@ -9,4 +13,199 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Users
+// ---------------------------------------------------------------------------
+
+// Matches the User model the Auth.js Prisma adapter expects. The adapter's
+// Account, Session and VerificationToken models are added in PRO-4.
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  prompts          Prompt[]
+  folders          Folder[]
+  categories       Category[]
+  tags             Tag[]
+  optimizationRuns OptimizationRun[]
+}
+
+// ---------------------------------------------------------------------------
+// Prompts and versions
+// ---------------------------------------------------------------------------
+
+model Prompt {
+  id          String    @id @default(cuid())
+  ownerId     String
+  // Current title and body. Every save also writes a PromptVersion snapshot.
+  title       String
+  body        String
+  description String?
+  folderId    String?
+  categoryId  String?
+  isFavorite  Boolean   @default(false)
+  usageCount  Int       @default(0)
+  lastUsedAt  DateTime?
+  // Soft delete: set when moved to the trash. Filter `deletedAt: null` by default.
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // Deleting a folder or category never deletes prompts; they become unfiled or uncategorized.
+  folder           Folder?           @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  category         Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  versions         PromptVersion[]
+  tags             PromptTag[]
+  optimizationRuns OptimizationRun[]
+
+  // Library list: a user's prompts, newest first.
+  @@index([ownerId, updatedAt(sort: Desc)])
+  @@index([folderId])
+  @@index([categoryId])
+}
+
+enum PromptVersionSource {
+  MANUAL // saved from the editor
+  OPTIMIZED // accepted from an optimization run
+  RESTORED // an older version restored as the current one
+}
+
+// An immutable snapshot of a prompt. Restoring an old version creates a new one,
+// so history is never rewritten.
+model PromptVersion {
+  id        String              @id @default(cuid())
+  promptId  String
+  // 1, 2, 3… per prompt.
+  version   Int
+  title     String
+  body      String
+  source    PromptVersionSource @default(MANUAL)
+  note      String?
+  createdAt DateTime            @default(now())
+
+  prompt               Prompt            @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  optimizationsAsInput OptimizationRun[] @relation("OptimizationInputVersion")
+  // Set when this version was created by accepting an optimization run.
+  acceptedOptimization OptimizationRun?  @relation("OptimizationResultVersion")
+
+  @@unique([promptId, version])
+}
+
+// ---------------------------------------------------------------------------
+// Organization: folders, categories, tags
+// ---------------------------------------------------------------------------
+
+model Folder {
+  id        String   @id @default(cuid())
+  ownerId   String
+  name      String
+  // Null for top-level folders.
+  parentId  String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // NoAction: the app must move or delete child folders before deleting a parent (PRO-17).
+  // It's checked at the end of the statement, so deleting a user still removes every folder.
+  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children Folder[] @relation("FolderTree")
+  prompts  Prompt[]
+
+  // Unique names among siblings. Postgres treats NULL parents as distinct, so
+  // top-level names are enforced by a partial index in the migration SQL.
+  @@unique([ownerId, parentId, name])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  ownerId   String
+  name      String
+  // A palette token such as "blue" or "amber". The UI maps it to light and dark theme colors.
+  color     String   @default("gray")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner   User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  prompts Prompt[]
+
+  @@unique([ownerId, name])
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  ownerId   String
+  name      String
+  createdAt DateTime @default(now())
+
+  owner   User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  prompts PromptTag[]
+
+  @@unique([ownerId, name])
+}
+
+model PromptTag {
+  promptId  String
+  tagId     String
+  createdAt DateTime @default(now())
+
+  prompt Prompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([promptId, tagId])
+  // Find prompts by tag.
+  @@index([tagId])
+}
+
+// ---------------------------------------------------------------------------
+// AI optimization
+// ---------------------------------------------------------------------------
+
+enum OptimizationStatus {
+  PENDING // shown to the user, not decided yet
+  ACCEPTED // saved as a new version
+  DISCARDED // kept for history only
+}
+
+model OptimizationRun {
+  id              String             @id @default(cuid())
+  ownerId         String
+  promptId        String
+  // The version that was optimized.
+  inputVersionId  String
+  // The version created when the run was accepted.
+  resultVersionId String?            @unique
+  // Optional user goal, such as "shorter" or a custom instruction.
+  goal            String?
+  optimizedBody   String
+  summary         String
+  // [{ "description": string, "reason": string }]
+  changes         Json
+  model           String
+  inputTokens     Int                @default(0)
+  outputTokens    Int                @default(0)
+  cachedTokens    Int                @default(0)
+  status          OptimizationStatus @default(PENDING)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  prompt        Prompt         @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  inputVersion  PromptVersion  @relation("OptimizationInputVersion", fields: [inputVersionId], references: [id], onDelete: Cascade)
+  resultVersion PromptVersion? @relation("OptimizationResultVersion", fields: [resultVersionId], references: [id], onDelete: SetNull)
+
+  // History per prompt, newest first.
+  @@index([promptId, createdAt(sort: Desc)])
+  // Daily usage limits per user (PRO-35).
+  @@index([ownerId, createdAt])
+  @@index([inputVersionId])
 }

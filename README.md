@@ -34,12 +34,53 @@ Local development uses Postgres 17 in Docker, defined in [`compose.yaml`](compos
 
 - **Connection:** `DATABASE_URL` in `.env.local`. The default is `postgresql://postgres:postgres@localhost:5432/prompt_library`.
 - **Port already in use?** If something else uses port 5432, set `POSTGRES_PORT=5433` (for example) in your shell before `npm run db:start`, and change the port in `DATABASE_URL` to match.
-- **Schema:** [`prisma/schema.prisma`](prisma/schema.prisma). After changing it, run `npm run db:migrate` and give the migration a name. This creates a file in `prisma/migrations/`, applies it, and regenerates the client. Commit the migration files.
+- **Schema:** [`prisma/schema.prisma`](prisma/schema.prisma). After changing it, run `npm run db:migrate` and give the migration a name. This creates a file in `prisma/migrations/`, applies it, and regenerates the client. (Prisma 7's `migrate dev` no longer regenerates the client by itself, so the `postdb:migrate` script does it.) Commit the migration files.
+- **Hand-written SQL:** Prisma can't express partial indexes or check constraints, so a few are added by hand at the end of a migration file. Prisma leaves them alone in later migrations. See [Data model](#data-model).
 - **Prisma config:** [`prisma7.config.ts`](prisma7.config.ts). Prisma 7.10 looks for this file name first. It loads `.env.local`, then `.env`.
 - **Using the database in code:** import `prisma` from `@/lib/db`. It's server-only and reuses one connection pool across hot reloads.
 - **Generated client:** written to `src/generated/prisma` (git-ignored) by `npm install` or `npm run db:generate`.
 - **Seed data:** [`prisma/seed.ts`](prisma/seed.ts), run with `npm run db:seed`. Sample prompts come in PRO-6.
 - **Start over:** `npm run db:reset` drops every table, reapplies all migrations and runs the seed. **It deletes all data. Only use it on your local database.** To also delete the Docker volume, run `docker compose down -v`.
+
+## Data model
+
+```mermaid
+erDiagram
+  User ||--o{ Prompt : owns
+  User ||--o{ Folder : owns
+  User ||--o{ Category : owns
+  User ||--o{ Tag : owns
+  User ||--o{ OptimizationRun : owns
+  Folder ||--o{ Folder : "contains (subfolders)"
+  Folder |o--o{ Prompt : files
+  Category |o--o{ Prompt : categorizes
+  Prompt ||--o{ PromptVersion : "has versions"
+  Prompt ||--o{ PromptTag : ""
+  Tag ||--o{ PromptTag : ""
+  Prompt ||--o{ OptimizationRun : "optimized by"
+  PromptVersion ||--o{ OptimizationRun : "input of"
+  PromptVersion |o--o| OptimizationRun : "created by accepting"
+```
+
+| Model             | What it holds                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `User`            | A signed-in person. Matches the Auth.js adapter's User model; the adapter's other tables come with sign-in (PRO-4).                  |
+| `Prompt`          | The current title and body, plus description, folder, category, favorite flag, usage count, last used time and a soft-delete time.   |
+| `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`.                  |
+| `Folder`          | A folder, optionally inside another folder.                                                                                          |
+| `Category`        | One per prompt, from the user's own list. `color` is a palette token such as `blue`, not a hex value, so it works in light and dark. |
+| `Tag`             | Free-form labels. `PromptTag` links tags and prompts (many to many).                                                                 |
+| `OptimizationRun` | One Claude optimization: input version, optimized text, summary, changes (JSON), model, token usage and status.                      |
+
+**Rules the database enforces**
+
+- **Ownership:** `Prompt`, `Folder`, `Category`, `Tag` and `OptimizationRun` have an `ownerId`. Versions and tag links belong to a user through their prompt. **Every query must filter by the signed-in user.**
+- **Unique names:** per user for categories and tags, and per parent folder for folders, top level included.
+- **Versions:** version numbers are unique per prompt.
+- **Deleting a folder or category** leaves its prompts unfiled or uncategorized; it never deletes them. A folder with subfolders can't be deleted until they're moved or deleted.
+- **A folder can't be its own parent.** Deeper loops are checked in app code.
+- **Deleting a user** deletes everything they own.
+- **Soft delete:** a trashed prompt has `deletedAt` set. Filter with `deletedAt: null` everywhere except the trash view.
 
 ## Scripts
 
