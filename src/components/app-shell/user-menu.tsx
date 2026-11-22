@@ -1,6 +1,7 @@
 "use client";
 
 import { LogOut, Settings } from "lucide-react";
+import { useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -13,15 +14,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { authClient } from "@/lib/auth-client";
+import type { CurrentUser } from "@/lib/session";
 
-export type ShellUser = {
-  name?: string | null;
-  email?: string | null;
-  image?: string | null;
-};
-
-function initials(user: ShellUser) {
-  const source = user.name || user.email || "?";
+function initials(user: CurrentUser) {
+  const source = user.name || user.email;
   return source
     .split(/[\s@.]+/)
     .filter(Boolean)
@@ -30,7 +27,18 @@ function initials(user: ShellUser) {
     .join("");
 }
 
-export function UserMenu({ user }: { user: ShellUser }) {
+export function UserMenu({ user }: { user: CurrentUser }) {
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut();
+    // Deliberately a full page load rather than router.push(): it drops everything
+    // the client router cached while signed in, so nothing from this user lingers.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/sign-in");
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -52,9 +60,9 @@ export function UserMenu({ user }: { user: ShellUser }) {
         <DropdownMenuGroup>
           <DropdownMenuLabel>
             <div className="truncate text-sm font-medium text-foreground">
-              {user.name ?? "Guest"}
+              {user.name ?? user.email}
             </div>
-            {user.email ? (
+            {user.name ? (
               <div className="truncate text-xs font-normal text-muted-foreground">
                 {user.email}
               </div>
@@ -62,14 +70,14 @@ export function UserMenu({ user }: { user: ShellUser }) {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        {/* Settings and sign-out are wired up with sign-in (PRO-4). */}
+        {/* There's no settings page yet. */}
         <DropdownMenuItem disabled>
           <Settings />
           Settings
         </DropdownMenuItem>
-        <DropdownMenuItem disabled>
+        <DropdownMenuItem onClick={signOut} disabled={signingOut}>
           <LogOut />
-          Sign out
+          {signingOut ? "Signing out…" : "Sign out"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

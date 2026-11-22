@@ -1,13 +1,24 @@
 import { Plus, Search } from "lucide-react";
+import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireUser } from "@/lib/session";
 
-import { type ShellUser, UserMenu } from "./user-menu";
+import { UserMenu } from "./user-menu";
 
-export function TopBar({ user }: { user: ShellUser }) {
+// Reads the session, so it streams in behind the Suspense boundary below while the
+// rest of the shell renders right away. Also redirects to /sign-in if the session
+// cookie is present but no longer valid (the proxy only checks that it exists).
+async function CurrentUserMenu() {
+  const user = await requireUser();
+  return <UserMenu user={user} />;
+}
+
+export function TopBar() {
   return (
     <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-4">
       <SidebarTrigger className="-ml-1" />
@@ -38,7 +49,9 @@ export function TopBar({ user }: { user: ShellUser }) {
           <Plus data-icon="inline-start" aria-hidden />
           <span className="hidden sm:inline">New prompt</span>
         </Button>
-        <UserMenu user={user} />
+        <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
+          <CurrentUserMenu />
+        </Suspense>
       </div>
     </header>
   );

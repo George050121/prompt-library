@@ -16,25 +16,82 @@ datasource db {
 }
 
 // ---------------------------------------------------------------------------
-// Users
+// Users and sign-in (Better Auth)
 // ---------------------------------------------------------------------------
+//
+// User, Session, Account and Verification match Better Auth's core schema
+// (better-auth 1.7). Better Auth generates the IDs itself; the cuid() default
+// only applies to rows created outside Better Auth, such as seed data.
+// At startup Better Auth checks these tables: every column it writes must exist,
+// and any extra column must be optional or have a default.
 
-// Matches the User model the Auth.js Prisma adapter expects. The adapter's
-// Account, Session and VerificationToken models are added in PRO-4.
 model User {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   name          String?
-  email         String    @unique
-  emailVerified DateTime?
+  email         String   @unique
+  emailVerified Boolean  @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
+  sessions         Session[]
+  accounts         Account[]
   prompts          Prompt[]
   folders          Folder[]
   categories       Category[]
   tags             Tag[]
   optimizationRuns OptimizationRun[]
+}
+
+// A signed-in browser. `token` is the value of the session cookie.
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// A way to sign in, such as a GitHub account. `providerId` is the provider
+// ("github") and `accountId` is the user's ID at that provider.
+model Account {
+  id                    String    @id @default(cuid())
+  userId                String
+  providerId            String
+  accountId             String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  // Only used for email and password sign-in, which isn't enabled.
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Short-lived values Better Auth stores during sign-in flows (for example OAuth state).
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
 }
 
 // ---------------------------------------------------------------------------

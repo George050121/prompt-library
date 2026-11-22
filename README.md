@@ -9,8 +9,9 @@ Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`).
 - [Next.js 16](https://nextjs.org) with the App Router and TypeScript (strict)
 - [Tailwind CSS v4](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com) (Base UI primitives, `base-nova` style)
 - [Postgres 17](https://www.postgresql.org) and [Prisma 7](https://www.prisma.io) (with the `pg` driver adapter)
+- [Better Auth](https://www.better-auth.com) for sign-in with GitHub, with sessions stored in Postgres
 - ESLint and Prettier
-- Coming next: Auth.js and the Claude API (see `.env.example`)
+- Coming next: the Claude API (see `.env.example`)
 
 ## Getting started
 
@@ -24,9 +25,36 @@ npm run db:migrate          # apply database migrations
 npm run dev
 ```
 
-Then open [http://localhost:3000](http://localhost:3000).
+Then open [http://localhost:3000](http://localhost:3000). You'll be sent to the sign-in page. Signing in needs the GitHub setup in [Sign-in](#sign-in) first.
 
-The sign-in and Claude values in `.env.local` can stay empty until those features land.
+The Claude values in `.env.local` can stay empty until that feature lands.
+
+## Sign-in
+
+Sign-in uses [Better Auth](https://www.better-auth.com) with GitHub. (The plan originally said Auth.js. Auth.js is now part of Better Auth, which it recommends for new projects.)
+
+**One-time setup:**
+
+1. On GitHub, go to **Settings → Developer settings → OAuth Apps → New OAuth App** ([direct link](https://github.com/settings/applications/new)) and enter:
+   - **Application name:** Prompt Library (local)
+   - **Homepage URL:** `http://localhost:3000`
+   - **Authorization callback URL:** `http://localhost:3000/api/auth/callback/github`
+2. Copy the **Client ID**, then click **Generate a new client secret** and copy it.
+3. In `.env.local`, set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, and set `BETTER_AUTH_SECRET` to the output of `openssl rand -base64 32`.
+4. Restart `npm run dev`.
+
+Production (PRO-8) needs its own OAuth app with the production URLs.
+
+**How pages are protected:**
+
+- [`src/proxy.ts`](src/proxy.ts) sends visitors without a session cookie to `/sign-in?callbackURL=…`. This is a fast check of whether the cookie exists. It doesn't validate the cookie.
+- The real check is in [`src/lib/session.ts`](src/lib/session.ts), which validates the session against the database:
+  - `requireUser()` returns the signed-in user or redirects to `/sign-in`. Call it in every page, server action and route handler that touches a user's data, and scope queries with `ownerId: user.id`.
+  - `getCurrentUser()` returns the user or `null`.
+- Because these helpers read request headers, a component that calls them must be inside a `<Suspense>` boundary (Cache Components). See `CurrentUserMenu` in [`top-bar.tsx`](src/components/app-shell/top-bar.tsx).
+- API routes (`/api/*`) aren't redirected by the proxy. A route handler that needs a user should call `getCurrentUser()` and answer `401` if it's `null`.
+
+Server config is in [`src/lib/auth.ts`](src/lib/auth.ts), and the browser client (for sign-in and sign-out buttons) is in [`src/lib/auth-client.ts`](src/lib/auth-client.ts). Telemetry is turned off.
 
 ## Database
 
@@ -64,7 +92,7 @@ erDiagram
 
 | Model             | What it holds                                                                                                                        |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `User`            | A signed-in person. Matches the Auth.js adapter's User model; the adapter's other tables come with sign-in (PRO-4).                  |
+| `User`            | A signed-in person. `User`, `Session`, `Account` (GitHub link) and `Verification` follow Better Auth's core schema.                  |
 | `Prompt`          | The current title and body, plus description, folder, category, favorite flag, usage count, last used time and a soft-delete time.   |
 | `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`.                  |
 | `Folder`          | A folder, optionally inside another folder.                                                                                          |
@@ -110,7 +138,8 @@ src/
   app/              Routes, layouts and global styles (App Router)
   components/ui/    shadcn/ui components (add more with `npx shadcn@latest add <name>`)
   generated/        Generated Prisma client (git-ignored)
-  lib/              Shared helpers, including the database client (`db.ts`)
+  lib/              Shared helpers: database client (`db.ts`), auth (`auth.ts`, `session.ts`, `auth-client.ts`)
+  proxy.ts          Redirects signed-out visitors to /sign-in
 ```
 
 ## Editor setup
@@ -123,3 +152,4 @@ The repo includes VS Code settings that format with Prettier on save and fix ESL
 - **Cache Components is on** (`cacheComponents: true` in `next.config.ts`). Data fetching is dynamic by default. Opt into caching with the `use cache` directive.
 - **Secrets stay on the server.** Never import server-only modules (database, Claude client) from client components.
 - **Keep Prisma packages in sync.** `prisma`, `@prisma/client` and `@prisma/adapter-pg` are pinned to the same version. Upgrade them together.
+- **`overrides` in `package.json`:** `@babel/core` is pinned to 7.x. Better Auth lists TanStack Start as an optional peer, and npm otherwise tries to resolve that unused chain, which wants a Babel 8 release candidate and fails to install. Remove the override once a plain `npm install` works without it.
