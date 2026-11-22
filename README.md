@@ -1,0 +1,84 @@
+# Prompt Library
+
+A web app for saving prompts, organizing them into folders, categories and tags, and improving them with Claude.
+
+Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`).
+
+## Tech stack
+
+- [Next.js 16](https://nextjs.org) with the App Router and TypeScript (strict)
+- [Tailwind CSS v4](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com) (Base UI primitives, `base-nova` style)
+- [Postgres 17](https://www.postgresql.org) and [Prisma 7](https://www.prisma.io) (with the `pg` driver adapter)
+- ESLint and Prettier
+- Coming next: Auth.js and the Claude API (see `.env.example`)
+
+## Getting started
+
+Requirements: Node.js 20.9 or newer, npm, and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for the local database).
+
+```bash
+npm install                 # also generates the Prisma client
+cp .env.example .env.local  # local settings; the database URL already matches Docker
+npm run db:start            # start Postgres in Docker and wait until it's ready
+npm run db:migrate          # apply database migrations
+npm run dev
+```
+
+Then open [http://localhost:3000](http://localhost:3000).
+
+The sign-in and Claude values in `.env.local` can stay empty until those features land.
+
+## Database
+
+Local development uses Postgres 17 in Docker, defined in [`compose.yaml`](compose.yaml). Data is kept in a Docker volume, so it survives restarts.
+
+- **Connection:** `DATABASE_URL` in `.env.local`. The default is `postgresql://postgres:postgres@localhost:5432/prompt_library`.
+- **Port already in use?** If something else uses port 5432, set `POSTGRES_PORT=5433` (for example) in your shell before `npm run db:start`, and change the port in `DATABASE_URL` to match.
+- **Schema:** [`prisma/schema.prisma`](prisma/schema.prisma). After changing it, run `npm run db:migrate` and give the migration a name. This creates a file in `prisma/migrations/`, applies it, and regenerates the client. Commit the migration files.
+- **Prisma config:** [`prisma7.config.ts`](prisma7.config.ts). Prisma 7.10 looks for this file name first. It loads `.env.local`, then `.env`.
+- **Using the database in code:** import `prisma` from `@/lib/db`. It's server-only and reuses one connection pool across hot reloads.
+- **Generated client:** written to `src/generated/prisma` (git-ignored) by `npm install` or `npm run db:generate`.
+- **Seed data:** [`prisma/seed.ts`](prisma/seed.ts), run with `npm run db:seed`. Sample prompts come in PRO-6.
+- **Start over:** `npm run db:reset` drops every table, reapplies all migrations and runs the seed. **It deletes all data. Only use it on your local database.** To also delete the Docker volume, run `docker compose down -v`.
+
+## Scripts
+
+| Command                | What it does                                                   |
+| ---------------------- | -------------------------------------------------------------- |
+| `npm run dev`          | Start the dev server at http://localhost:3000                  |
+| `npm run build`        | Build for production                                           |
+| `npm run start`        | Run the production build                                       |
+| `npm run lint`         | Check the code with ESLint                                     |
+| `npm run typecheck`    | Generate route types, then check types with `tsc`              |
+| `npm run format`       | Format every file with Prettier                                |
+| `npm run format:check` | Check formatting without changing files (for CI)               |
+| `npm run db:start`     | Start local Postgres in Docker and wait until it's healthy     |
+| `npm run db:stop`      | Stop local Postgres (data is kept)                             |
+| `npm run db:migrate`   | Create and apply a migration from schema changes (development) |
+| `npm run db:deploy`    | Apply existing migrations without prompts (production, CI)     |
+| `npm run db:reset`     | Delete all local data, reapply migrations, run the seed        |
+| `npm run db:seed`      | Run the seed script                                            |
+| `npm run db:studio`    | Open Prisma Studio to browse and edit data                     |
+| `npm run db:generate`  | Regenerate the Prisma client                                   |
+
+## Project structure
+
+```
+prisma/             Prisma schema, migrations and seed script
+src/
+  app/              Routes, layouts and global styles (App Router)
+  components/ui/    shadcn/ui components (add more with `npx shadcn@latest add <name>`)
+  generated/        Generated Prisma client (git-ignored)
+  lib/              Shared helpers, including the database client (`db.ts`)
+```
+
+## Editor setup
+
+The repo includes VS Code settings that format with Prettier on save and fix ESLint problems when you ask. Install the recommended extensions when VS Code suggests them: Prettier, ESLint and Tailwind CSS IntelliSense.
+
+## Notes for contributors
+
+- **Next.js 16 is newer than most tutorials.** Check the docs bundled at `node_modules/next/dist/docs/` before using an API you aren't sure about (see `AGENTS.md`).
+- **Cache Components is on** (`cacheComponents: true` in `next.config.ts`). Data fetching is dynamic by default. Opt into caching with the `use cache` directive.
+- **Secrets stay on the server.** Never import server-only modules (database, Claude client) from client components.
+- **Keep Prisma packages in sync.** `prisma`, `@prisma/client` and `@prisma/adapter-pg` are pinned to the same version. Upgrade them together.

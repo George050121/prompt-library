@@ -1,0 +1,12 @@
+// Prisma schema: https://pris.ly/d/prisma-schema
+// The connection URL lives in prisma7.config.ts (read from DATABASE_URL).
+// Models are added in PRO-3 (core data model).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
