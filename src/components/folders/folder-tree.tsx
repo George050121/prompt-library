@@ -5,6 +5,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Inbox,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -119,19 +120,24 @@ function useTree() {
  * The signed-in user's folders in the sidebar: a tree that opens and closes,
  * with a prompt count next to each folder and the open folder highlighted.
  * Folders are created, renamed and deleted from here: "New folder" above the
- * tree, and a "…" menu on each folder that right-clicking opens too.
+ * tree, and a "…" menu on each folder that right-clicking opens too. Below
+ * the folders, "Unfiled" lists the prompts that aren't in any of them.
  */
 export function FolderTree({
   tree,
   initialOpen,
+  unfiledCount,
 }: {
   tree: FolderNode[];
   /** The folders that were open last time, from the cookie. */
   initialOpen: string[];
+  /** Prompts in no folder. */
+  unfiledCount: number;
 }) {
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
-  const activeId = folderIdFrom(usePathname());
+  const pathname = usePathname();
+  const activeId = folderIdFrom(pathname);
 
   // Each folder by ID, with its parent.
   const index = useMemo(() => {
@@ -286,6 +292,13 @@ export function FolderTree({
                     onCancel={value.stopEditing}
                   />
                 ) : null}
+                {tree.length > 0 ? (
+                  <UnfiledItem
+                    count={unfiledCount}
+                    active={pathname === "/unfiled"}
+                    onClick={value.closeMobileSidebar}
+                  />
+                ) : null}
               </ul>
             </nav>
           )}
@@ -302,6 +315,47 @@ export function FolderTree({
         }}
       />
     </TreeContext>
+  );
+}
+
+/** The last row of the tree: prompts in no folder. */
+function UnfiledItem({
+  count,
+  active,
+  onClick,
+}: {
+  count: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <li>
+      <div
+        data-active={active || undefined}
+        className="flex min-h-8 items-center gap-0.5 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground"
+        style={folderIndent(1)}
+      >
+        <span className="size-5 shrink-0" aria-hidden />
+        <Link
+          href="/unfiled"
+          aria-current={active ? "page" : undefined}
+          aria-label={`Unfiled, ${pluralize(count, "prompt")}`}
+          onClick={onClick}
+          className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-1 outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          <Inbox className="size-4 shrink-0" aria-hidden />
+          <span className="truncate">Unfiled</span>
+          <span
+            className="ml-auto pl-1 text-xs text-sidebar-foreground/60 tabular-nums"
+            aria-hidden
+          >
+            {count}
+          </span>
+        </Link>
+        {/* Lines the count up with the folders', which have a menu here. */}
+        <span className="size-6 shrink-0" aria-hidden />
+      </div>
+    </li>
   );
 }
 

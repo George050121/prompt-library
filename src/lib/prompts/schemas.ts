@@ -78,6 +78,8 @@ export const listPromptsSchema = z.object({
   sort: z.enum(PROMPT_SORTS).default("updated"),
   // A folder ID, or null for prompts that aren't in any folder.
   folderId: id.nullable().optional(),
+  // Prompts in any of these folders: a folder and its subfolders.
+  folderIds: z.array(id).max(1000).optional(),
   categoryId: id.optional(),
   // Prompts with any of these tags.
   tagIds: z.array(id).optional(),

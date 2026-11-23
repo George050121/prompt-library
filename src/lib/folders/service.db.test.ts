@@ -3,15 +3,18 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
-import { restorePrompt } from "@/lib/prompts/service";
+import { listPromptsSchema } from "@/lib/prompts/schemas";
+import { listPrompts, restorePrompt } from "@/lib/prompts/service";
 
 import { FOLDER_LIMITS } from "./schemas";
 import {
+  countUnfiledPrompts,
   createFolder,
   deleteFolder,
   FolderNotFoundError,
   FolderRuleError,
   getFolder,
+  getFolderDetails,
   getFolderTree,
   moveFolder,
   renameFolder,
@@ -586,5 +589,72 @@ describe("getFolderTree", () => {
 
   it("is empty for a user with no folders", async () => {
     expect(await getFolderTree(owner)).toEqual([]);
+  });
+});
+
+describe("getFolderDetails", () => {
+  it("returns the folder with its trail, subfolders and all folders inside", async () => {
+    const work = await folder("Work");
+    const emails = await folder("Emails", work.id);
+    const drafts = await folder("Drafts", emails.id);
+    const sent = await folder("Sent", emails.id);
+    await addPrompt(emails.id);
+    await addPrompt(drafts.id);
+
+    const details = await getFolderDetails(owner, emails.id);
+    expect(details?.trail).toEqual([
+      { id: work.id, name: "Work" },
+      { id: emails.id, name: "Emails" },
+    ]);
+    expect(details?.folder).toMatchObject({
+      id: emails.id,
+      name: "Emails",
+      promptCount: 1,
+    });
+    expect(details?.folder.children.map((child) => child.name)).toEqual([
+      "Drafts",
+      "Sent",
+    ]);
+    expect(details?.folder.children[0]?.promptCount).toBe(1);
+    expect(details?.ids).toEqual([emails.id, drafts.id, sent.id]);
+  });
+
+  it("is null for a folder that doesn't exist or isn't the owner's", async () => {
+    const work = await folder("Work");
+    expect(await getFolderDetails(owner, "missing")).toBeNull();
+    const someoneElse = await createUser();
+    expect(await getFolderDetails(someoneElse, work.id)).toBeNull();
+  });
+});
+
+describe("countUnfiledPrompts", () => {
+  it("counts the prompts in no folder, leaving out the trash", async () => {
+    const work = await folder("Work");
+    await addPrompt(null);
+    await addPrompt(null);
+    await addPrompt(null, { trashed: true });
+    await addPrompt(work.id);
+    expect(await countUnfiledPrompts(owner)).toBe(2);
+  });
+});
+
+describe("listing a folder with its subfolders", () => {
+  it("lists the prompts in any of the given folders", async () => {
+    const work = await folder("Work");
+    const emails = await folder("Emails", work.id);
+    const personal = await folder("Personal");
+    const inWork = await addPrompt(work.id);
+    const inEmails = await addPrompt(emails.id);
+    await addPrompt(personal.id);
+    await addPrompt(null);
+
+    const page = await listPrompts(
+      owner,
+      listPromptsSchema.parse({ folderIds: [work.id, emails.id] }),
+    );
+    expect(page.items.map((item) => item.id).sort()).toEqual(
+      [inWork.id, inEmails.id].sort(),
+    );
+    expect(page.total).toBe(2);
   });
 });

@@ -51,6 +51,49 @@ export function ViewToggle({
   );
 }
 
+const scopes = [
+  { subfolders: false, label: "This folder" },
+  { subfolders: true, label: "With subfolders" },
+] as const;
+
+/** On a folder's page: its own prompts, or its subfolders' prompts too. */
+export function SubfoldersToggle({
+  params,
+  path,
+}: {
+  params: LibraryParams;
+  /** The folder page's path. */
+  path: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Prompts to show"
+      className="inline-flex rounded-lg border p-0.5"
+    >
+      {scopes.map(({ subfolders, label }) => {
+        const active = params.subfolders === subfolders;
+        return (
+          <Link
+            key={label}
+            href={libraryHref({ ...params, subfolders, page: 1 }, path)}
+            aria-current={active ? "true" : undefined}
+            className={cn(
+              buttonVariants({
+                variant: active ? "secondary" : "ghost",
+                size: "sm",
+              }),
+              "rounded-md",
+            )}
+          >
+            {label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Pagination({
   params,
   total,

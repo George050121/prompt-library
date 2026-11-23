@@ -18,3 +18,15 @@ export async function getMyFolderTree() {
   const { id: ownerId } = await requireUser();
   return service.getFolderTree(ownerId);
 }
+
+/** The signed-in user's folder with its trail and subfolders, or null. */
+export async function getMyFolderDetails(id: string) {
+  const { id: ownerId } = await requireUser();
+  return service.getFolderDetails(ownerId, id);
+}
+
+/** How many of the signed-in user's prompts aren't in any folder. */
+export async function countMyUnfiledPrompts() {
+  const { id: ownerId } = await requireUser();
+  return service.countUnfiledPrompts(ownerId);
+}
