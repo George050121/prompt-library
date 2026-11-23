@@ -47,14 +47,15 @@ describe("PromptActions", () => {
     );
   });
 
-  it("marks Move and Version history as coming soon", async () => {
+  it("links to the version history and marks Move as coming soon", async () => {
     const { menu } = await openMenu();
 
-    for (const name of [/Move to folder/, /Version history/]) {
-      const item = within(menu).getByRole("menuitem", { name });
-      expect(item).toHaveAttribute("aria-disabled", "true");
-      expect(item).toHaveTextContent("Coming soon");
-    }
+    expect(
+      within(menu).getByRole("menuitem", { name: "Version history" }),
+    ).toHaveAttribute("href", "/prompts/p1/history");
+    const move = within(menu).getByRole("menuitem", { name: /Move to folder/ });
+    expect(move).toHaveAttribute("aria-disabled", "true");
+    expect(move).toHaveTextContent("Coming soon");
   });
 
   it("duplicates the prompt", async () => {

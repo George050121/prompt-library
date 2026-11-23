@@ -13,10 +13,12 @@ import {
   getPrompt,
   getPromptDetails,
   getPromptFormOptions,
+  getPromptHistory,
   InvalidReferenceError,
   listPrompts,
   PromptNotFoundError,
   recordPromptUse,
+  restoreVersion,
   updatePrompt,
 } from "./service";
 
@@ -499,6 +501,171 @@ describe("recordPromptUse", () => {
     );
     const row = await prisma.prompt.findUnique({ where: { id: prompt.id } });
     expect(row?.usageCount).toBe(0);
+  });
+});
+
+describe("getPromptHistory", () => {
+  async function promptWithThreeVersions() {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Summary",
+      body: "One",
+      note: "First",
+    });
+    await updatePrompt(alice.user.id, prompt.id, { body: "Two" });
+    await updatePrompt(alice.user.id, prompt.id, {
+      title: "Short summary",
+      body: "Three",
+      note: "Shorter",
+    });
+    return prompt;
+  }
+
+  it("lists versions newest first and opens the current one by default", async () => {
+    const prompt = await promptWithThreeVersions();
+
+    const history = await getPromptHistory(alice.user.id, prompt.id);
+
+    expect(history?.prompt).toEqual({ id: prompt.id, title: "Short summary" });
+    expect(
+      history?.versions.map(({ version, source, note }) => ({
+        version,
+        source,
+        note,
+      })),
+    ).toEqual([
+      { version: 3, source: "MANUAL", note: "Shorter" },
+      { version: 2, source: "MANUAL", note: null },
+      { version: 1, source: "MANUAL", note: "First" },
+    ]);
+    expect(history?.selected).toMatchObject({ version: 3, body: "Three" });
+    expect(history?.compared).toBeNull();
+    expect(history?.sameAsCurrent).toBe(true);
+  });
+
+  it("opens and compares the versions asked for", async () => {
+    const prompt = await promptWithThreeVersions();
+
+    const history = await getPromptHistory(alice.user.id, prompt.id, {
+      version: 1,
+      compare: 3,
+    });
+
+    expect(history?.selected).toMatchObject({
+      version: 1,
+      title: "Summary",
+      body: "One",
+    });
+    expect(history?.compared).toMatchObject({ version: 3, body: "Three" });
+    expect(history?.sameAsCurrent).toBe(false);
+  });
+
+  it("falls back for versions that don't exist", async () => {
+    const prompt = await promptWithThreeVersions();
+
+    const history = await getPromptHistory(alice.user.id, prompt.id, {
+      version: 99,
+      compare: 3,
+    });
+
+    // 99 falls back to the current version, which can't be compared with itself.
+    expect(history?.selected.version).toBe(3);
+    expect(history?.compared).toBeNull();
+  });
+
+  it("is null for someone else's prompt or one in the trash", async () => {
+    const prompt = await promptWithThreeVersions();
+    expect(await getPromptHistory(bob.user.id, prompt.id)).toBeNull();
+
+    await deletePrompt(alice.user.id, prompt.id);
+    expect(await getPromptHistory(alice.user.id, prompt.id)).toBeNull();
+  });
+});
+
+describe("restoreVersion", () => {
+  it("saves the old version as a new one and keeps every version", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Plan",
+      body: "Version one",
+    });
+    await updatePrompt(alice.user.id, prompt.id, {
+      title: "Plan v2",
+      body: "Version two",
+    });
+
+    expect(await restoreVersion(alice.user.id, prompt.id, 1)).toEqual({
+      version: 3,
+      restored: true,
+    });
+
+    expect(await getPrompt(alice.user.id, prompt.id)).toMatchObject({
+      title: "Plan",
+      body: "Version one",
+      versionCount: 3,
+    });
+    const versions = await prisma.promptVersion.findMany({
+      where: { promptId: prompt.id },
+      orderBy: { version: "asc" },
+    });
+    expect(
+      versions.map(({ version, title, body, source, note }) => ({
+        version,
+        title,
+        body,
+        source,
+        note,
+      })),
+    ).toEqual([
+      {
+        version: 1,
+        title: "Plan",
+        body: "Version one",
+        source: "MANUAL",
+        note: null,
+      },
+      {
+        version: 2,
+        title: "Plan v2",
+        body: "Version two",
+        source: "MANUAL",
+        note: null,
+      },
+      {
+        version: 3,
+        title: "Plan",
+        body: "Version one",
+        source: "RESTORED",
+        note: "Restored from version 1",
+      },
+    ]);
+  });
+
+  it("saves nothing when the prompt already matches that version", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Same",
+      body: "Unchanged",
+    });
+
+    expect(await restoreVersion(alice.user.id, prompt.id, 1)).toEqual({
+      version: 1,
+      restored: false,
+    });
+    expect((await getPrompt(alice.user.id, prompt.id))?.versionCount).toBe(1);
+  });
+
+  it("won't restore someone else's prompt or a version that doesn't exist", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Mine",
+      body: "Hello",
+    });
+    await updatePrompt(alice.user.id, prompt.id, { body: "Hello again" });
+
+    await expect(restoreVersion(bob.user.id, prompt.id, 1)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+    await expect(restoreVersion(alice.user.id, prompt.id, 7)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+    expect((await getPrompt(alice.user.id, prompt.id))?.versionCount).toBe(2);
   });
 });
 

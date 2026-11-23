@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, PromptVersionSource } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import {
   type FolderCrumb,
@@ -87,6 +87,27 @@ function toDTO(row: PromptRow): PromptDTO {
 }
 
 type Tx = Prisma.TransactionClient;
+
+/** Saves a new version after the latest one and returns its number. */
+async function addVersion(
+  tx: Tx,
+  promptId: string,
+  data: {
+    title: string;
+    body: string;
+    source: PromptVersionSource;
+    note: string | null;
+  },
+): Promise<number> {
+  const latest = await tx.promptVersion.findFirst({
+    where: { promptId },
+    orderBy: { version: "desc" },
+    select: { version: true },
+  });
+  const version = (latest?.version ?? 0) + 1;
+  await tx.promptVersion.create({ data: { promptId, version, ...data } });
+  return version;
+}
 
 async function assertReferencesOwned(
   tx: Tx,
@@ -249,20 +270,11 @@ export async function updatePrompt(
     const title = input.title ?? existing.title;
     const body = input.body ?? existing.body;
     if (title !== existing.title || body !== existing.body) {
-      const latest = await tx.promptVersion.findFirst({
-        where: { promptId: id },
-        orderBy: { version: "desc" },
-        select: { version: true },
-      });
-      await tx.promptVersion.create({
-        data: {
-          promptId: id,
-          version: (latest?.version ?? 0) + 1,
-          title,
-          body,
-          source: "MANUAL",
-          note: input.note ?? null,
-        },
+      await addVersion(tx, id, {
+        title,
+        body,
+        source: "MANUAL",
+        note: input.note ?? null,
       });
     }
 
@@ -286,6 +298,143 @@ export async function updatePrompt(
       include: promptInclude,
     });
     return toDTO(row);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Version history
+// ---------------------------------------------------------------------------
+
+const versionSummarySelect = {
+  id: true,
+  version: true,
+  title: true,
+  source: true,
+  note: true,
+  createdAt: true,
+} satisfies Prisma.PromptVersionSelect;
+
+/** A version in a prompt's history, without its text. */
+export type VersionSummary = Prisma.PromptVersionGetPayload<{
+  select: typeof versionSummarySelect;
+}>;
+
+/** A version with its text. */
+export type VersionDTO = VersionSummary & { body: string };
+
+export type PromptHistory = {
+  prompt: { id: string; title: string };
+  /** Every version, newest (the current one) first. */
+  versions: VersionSummary[];
+  /** The version being looked at: the one asked for, or else the current one. */
+  selected: VersionDTO;
+  /** The version it's compared with, if one was asked for and exists. */
+  compared: VersionDTO | null;
+  /** Whether the selected version's title and text match the prompt now. */
+  sameAsCurrent: boolean;
+};
+
+/**
+ * A prompt's versions, with the text of the one being looked at and of the
+ * one it's compared with. Null if the prompt isn't the owner's or is in the
+ * trash. A version number that doesn't exist falls back to the current
+ * version, or to no comparison.
+ */
+export async function getPromptHistory(
+  ownerId: string,
+  promptId: string,
+  { version, compare }: { version?: number; compare?: number } = {},
+): Promise<PromptHistory | null> {
+  const [prompt, versions] = await Promise.all([
+    prisma.prompt.findFirst({
+      where: { id: promptId, ownerId, deletedAt: null },
+      select: { id: true, title: true, body: true },
+    }),
+    prisma.promptVersion.findMany({
+      where: { promptId },
+      orderBy: { version: "desc" },
+      select: versionSummarySelect,
+    }),
+  ]);
+  const current = versions[0];
+  if (!prompt || !current) return null;
+
+  const exists = (number: number) => versions.some((v) => v.version === number);
+  const selectedNumber =
+    version !== undefined && exists(version) ? version : current.version;
+  const comparedNumber =
+    compare !== undefined && compare !== selectedNumber && exists(compare)
+      ? compare
+      : null;
+
+  const withText = await prisma.promptVersion.findMany({
+    where: {
+      promptId,
+      version: {
+        in: comparedNumber
+          ? [selectedNumber, comparedNumber]
+          : [selectedNumber],
+      },
+    },
+    select: { ...versionSummarySelect, body: true },
+  });
+  const selected = withText.find((v) => v.version === selectedNumber);
+  if (!selected) return null;
+
+  return {
+    prompt: { id: prompt.id, title: prompt.title },
+    versions,
+    selected,
+    compared: withText.find((v) => v.version === comparedNumber) ?? null,
+    sameAsCurrent:
+      selected.title === prompt.title && selected.body === prompt.body,
+  };
+}
+
+/**
+ * Makes an old version the current one by saving its title and text as a new
+ * version, marked as restored. History is never rewritten: no version changes
+ * or goes away. If the prompt already matches that version, nothing is saved.
+ * Returns the number of the version that's now current.
+ */
+export async function restoreVersion(
+  ownerId: string,
+  promptId: string,
+  version: number,
+): Promise<{ version: number; restored: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    const prompt = await tx.prompt.findFirst({
+      where: { id: promptId, ownerId, deletedAt: null },
+      select: { title: true, body: true },
+    });
+    const old = prompt
+      ? await tx.promptVersion.findUnique({
+          where: { promptId_version: { promptId, version } },
+          select: { title: true, body: true },
+        })
+      : null;
+    if (!prompt || !old) throw new PromptNotFoundError();
+
+    if (old.title === prompt.title && old.body === prompt.body) {
+      const latest = await tx.promptVersion.findFirst({
+        where: { promptId },
+        orderBy: { version: "desc" },
+        select: { version: true },
+      });
+      return { version: latest?.version ?? version, restored: false };
+    }
+
+    const restoredAs = await addVersion(tx, promptId, {
+      title: old.title,
+      body: old.body,
+      source: "RESTORED",
+      note: `Restored from version ${version}`,
+    });
+    await tx.prompt.update({
+      where: { id: promptId },
+      data: { title: old.title, body: old.body },
+    });
+    return { version: restoredAs, restored: true };
   });
 }
 

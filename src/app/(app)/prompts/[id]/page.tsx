@@ -135,10 +135,12 @@ async function PromptDetails({
               <dt className="text-muted-foreground">History</dt>
               <dd>
                 {pluralize(prompt.versionCount, "version")}
-                {/* Version history comes in PRO-15. */}
-                <span className="block text-xs text-muted-foreground">
-                  Viewing history is coming soon
-                </span>
+                <Link
+                  href={`/prompts/${prompt.id}/history`}
+                  className="block text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  View history
+                </Link>
               </dd>
             </dl>
           </section>

@@ -111,6 +111,27 @@ export async function recordPromptCopyAction(
   }
 }
 
+/**
+ * Makes an old version the current one, saved as a new version. Returns the
+ * number of the version that's now current, for the history page to open, and
+ * whether anything was saved (not if the prompt already matched).
+ */
+export async function restoreVersionAction(
+  promptId: string,
+  version: number,
+): Promise<ActionResult<{ version: number; restored: boolean }>> {
+  const { id: ownerId } = await requireUser();
+  if (!Number.isSafeInteger(version) || version < 1) {
+    return { ok: false, error: "not_found" };
+  }
+  try {
+    const result = await service.restoreVersion(ownerId, promptId, version);
+    return { ok: true, data: result };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 // The two actions below end by opening another page. On success they redirect
 // instead of returning, so the destination arrives in the same response. On the
 // client the call then rejects with Next.js's redirect signal: a catch block must
