@@ -11,10 +11,10 @@ import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 /**
- * One prompt in the library grid. The whole card links to the prompt and can
- * be dragged onto a sidebar folder, and a copy button and "…" menu sit in its
- * top corner. They're laid over the card rather than inside the link, since a
- * link can't contain buttons.
+ * One prompt in the library grid. The whole card opens the prompt (its title
+ * link is stretched over it) and can be dragged onto a sidebar folder. Its tag
+ * chips link to their tags, and a copy button and "…" menu sit in its top
+ * corner, all above the stretched link, since a link can't contain others.
  */
 export function PromptCard({
   prompt,
@@ -37,14 +37,19 @@ export function PromptCard({
       }}
       className="group/card relative h-full"
     >
-      <Link
-        href={`/prompts/${prompt.id}`}
-        className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors outline-none group-hover/card:border-foreground/20 group-hover/card:bg-muted/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
+      <div className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors group-hover/card:border-foreground/20 group-hover/card:bg-muted/30 has-[[data-card-link]:focus-visible]:border-ring has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50">
         {/* Room on the right for the copy button and menu. */}
         <div className="flex items-start justify-between gap-2 pr-16">
           <h3 className="line-clamp-2 leading-snug font-medium">
-            {prompt.title}
+            {/* Stretched over the whole card, so clicking anywhere opens the
+                prompt. The tags and buttons sit above it. */}
+            <Link
+              href={`/prompts/${prompt.id}`}
+              data-card-link
+              className="outline-none after:absolute after:inset-0 after:rounded-xl"
+            >
+              {prompt.title}
+            </Link>
           </h3>
           {prompt.isFavorite ? (
             <span className="mt-0.5 shrink-0" title="Favorite">
@@ -71,7 +76,7 @@ export function PromptCard({
             <UpdatedAt date={prompt.updatedAt} now={now} className="ml-auto" />
           </div>
         </div>
-      </Link>
+      </div>
       <div className="absolute top-3 right-3 flex gap-0.5">
         <CopyButton prompt={prompt} iconOnly />
         <PromptItemMenu prompt={prompt} folders={folders} />

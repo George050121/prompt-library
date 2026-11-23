@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Library, Plus, Star, Trash2 } from "lucide-react";
+import { BookOpen, Library, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
@@ -9,7 +9,6 @@ import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
-  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -24,12 +23,6 @@ const libraryLinks = [
   { title: "All prompts", href: "/", icon: Library },
   { title: "Favorites", href: "/favorites", icon: Star },
   { title: "Trash", href: "/trash", icon: Trash2 },
-];
-
-// Tags are a placeholder until PRO-23 lands. The section shows an empty state
-// for now.
-const organizeSections = [
-  { title: "Tags", empty: "No tags yet", addLabel: "New tag" },
 ];
 
 // On phones the sidebar is a sheet over the page. Close it after following a link,
@@ -66,11 +59,14 @@ function ActiveLibraryLinks() {
 export function AppSidebar({
   folders,
   categories,
+  tags,
 }: {
   /** The Folders section, rendered on the server (see SidebarFolders). */
   folders: React.ReactNode;
   /** The Categories section, rendered on the server (see SidebarCategories). */
   categories: React.ReactNode;
+  /** The Tags section, rendered on the server (see SidebarTags). */
+  tags: React.ReactNode;
 }) {
   const closeMobileSidebar = useCloseMobileSidebar();
 
@@ -109,29 +105,7 @@ export function AppSidebar({
         {folders}
         {categories}
 
-        {organizeSections.map((section) => (
-          // Hidden when the sidebar is collapsed to icons. In that mode shadcn moves each
-          // group label up and makes it invisible, but it still catches clicks and would
-          // cover the link above it (for example Favorites).
-          <SidebarGroup
-            key={section.title}
-            className="group-data-[collapsible=icon]:hidden"
-          >
-            <SidebarGroupLabel>{section.title}</SidebarGroupLabel>
-            <SidebarGroupAction
-              title={`${section.addLabel} (coming soon)`}
-              disabled
-            >
-              <Plus />
-              <span className="sr-only">{section.addLabel}</span>
-            </SidebarGroupAction>
-            <SidebarGroupContent>
-              <p className="px-2 py-1 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
-                {section.empty}
-              </p>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        {tags}
       </SidebarContent>
 
       <SidebarRail />

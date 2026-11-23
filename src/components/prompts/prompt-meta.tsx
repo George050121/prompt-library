@@ -1,4 +1,5 @@
 import { Folder } from "lucide-react";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { categoryStyle } from "@/lib/category-colors";
@@ -45,6 +46,11 @@ export function FolderLabel({
 }
 
 /** Tag chips, showing at most `max` and a "+N" for the rest. */
+/**
+ * A prompt's tags as chips, each linking to the prompts with that tag. On a
+ * card or row, the chips sit above its stretched title link (`relative`), so
+ * they can be clicked on their own.
+ */
 export function TagList({
   tags,
   max = 3,
@@ -59,7 +65,11 @@ export function TagList({
     <ul className="flex flex-wrap gap-1" aria-label="Tags">
       {shown.map((tag) => (
         <li key={tag.id}>
-          <Badge variant="secondary" className="font-normal">
+          <Badge
+            variant="secondary"
+            className="relative font-normal outline-none hover:bg-secondary/70 focus-visible:ring-[3px]"
+            render={<Link href={`/tags/${tag.id}`} />}
+          >
             #{tag.name}
           </Badge>
         </li>

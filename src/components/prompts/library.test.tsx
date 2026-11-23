@@ -58,22 +58,29 @@ function makePrompt(overrides: Partial<PromptDTO> = {}): PromptDTO {
   };
 }
 
+/** The card around the title link. */
+const card = () =>
+  screen
+    .getByRole("link", { name: "Follow-up email after a meeting" })
+    .closest("div.rounded-xl");
+
 describe("PromptCard", () => {
   it("shows the title, the start of the prompt and its details, and links to it", () => {
     render(
       <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
     );
 
-    const link = screen.getByRole("link");
+    // The title's link opens the prompt; it's stretched over the whole card.
+    const link = screen.getByRole("link", {
+      name: "Follow-up email after a meeting",
+    });
     expect(link).toHaveAttribute("href", "/prompts/p1");
     expect(
-      within(link).getByRole("heading", {
-        name: "Follow-up email after a meeting",
-      }),
-    ).toBeInTheDocument();
-    expect(link).toHaveTextContent("You are writing a follow-up email.");
-    expect(link).toHaveTextContent("Writing");
-    expect(link).toHaveTextContent("Emails");
+      screen.getByRole("heading", { name: "Follow-up email after a meeting" }),
+    ).toContainElement(link);
+    expect(card()).toHaveTextContent("You are writing a follow-up email.");
+    expect(card()).toHaveTextContent("Writing");
+    expect(card()).toHaveTextContent("Emails");
     expect(screen.getByText("3 days ago")).toHaveAttribute(
       "dateTime",
       "2026-11-19T12:00:00.000Z",
@@ -93,7 +100,9 @@ describe("PromptCard", () => {
     const copy = screen.getByRole("button", {
       name: "Copy “Follow-up email after a meeting”",
     });
-    expect(screen.getByRole("link")).not.toContainElement(copy);
+    expect(
+      screen.getByRole("link", { name: "Follow-up email after a meeting" }),
+    ).not.toContainElement(copy);
     await user.click(copy);
 
     expect(writeText).toHaveBeenCalledWith(prompt.body);
@@ -111,6 +120,18 @@ describe("PromptCard", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["#email", "#meeting", "#summary", "+1"]);
+  });
+
+  it("links each tag to its prompts, outside the card's link", () => {
+    render(
+      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+    );
+
+    const tag = screen.getByRole("link", { name: "#email" });
+    expect(tag).toHaveAttribute("href", "/tags/t1");
+    expect(
+      screen.getByRole("link", { name: "Follow-up email after a meeting" }),
+    ).not.toContainElement(tag);
   });
 
   it("leaves out what a prompt doesn't have", () => {
@@ -153,14 +174,20 @@ describe("PromptList", () => {
       />,
     );
 
-    const links = screen.getAllByRole("link");
+    // Each row's title link opens the prompt; tags have links of their own.
+    const links = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/prompts/"));
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/prompts/p1",
       "/prompts/p2",
     ]);
-    expect(links[1]).toHaveTextContent("Debug an error");
-    expect(links[1]).toHaveTextContent("I'm getting this error:");
-    expect(links[1]).not.toHaveTextContent("{{error}}");
+    expect(links[1]).toHaveAccessibleName("Debug an error");
+    const row = screen
+      .getAllByRole("listitem")
+      .find((item) => item.contains(links[1] ?? null));
+    expect(row).toHaveTextContent("I'm getting this error:");
+    expect(row).not.toHaveTextContent("{{error}}");
     expect(
       screen
         .getAllByRole("button", { name: /^Copy/ })

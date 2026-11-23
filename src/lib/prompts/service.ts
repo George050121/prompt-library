@@ -7,6 +7,7 @@ import {
   folderOptions,
   folderTrail,
 } from "@/lib/folder-tree";
+import { tagIdsForNames } from "@/lib/tags/service";
 
 import type { PromptFormOptions } from "./form-values";
 import {
@@ -149,6 +150,27 @@ async function assertReferencesOwned(
   }
 }
 
+/**
+ * A prompt's tag IDs with the tags typed by name added, creating the ones the
+ * owner doesn't have yet. Still at most the tag limit.
+ */
+async function withNewTags(
+  tx: Tx,
+  ownerId: string,
+  tagIds: string[],
+  input: { newTags?: string[] },
+): Promise<string[]> {
+  const created = await tagIdsForNames(tx, ownerId, input.newTags ?? []);
+  const all = [...new Set([...tagIds, ...created])];
+  if (all.length > PROMPT_LIMITS.tags) {
+    throw new InvalidReferenceError(
+      "tagIds",
+      `Use at most ${PROMPT_LIMITS.tags} tags.`,
+    );
+  }
+  return all;
+}
+
 /** Creates a prompt and its first version. */
 export async function createPrompt(
   ownerId: string,
@@ -156,6 +178,7 @@ export async function createPrompt(
 ): Promise<PromptDTO> {
   return prisma.$transaction(async (tx) => {
     await assertReferencesOwned(tx, ownerId, input);
+    const tagIds = await withNewTags(tx, ownerId, input.tagIds ?? [], input);
 
     const row = await tx.prompt.create({
       data: {
@@ -175,7 +198,7 @@ export async function createPrompt(
             note: input.note ?? null,
           },
         },
-        tags: { create: (input.tagIds ?? []).map((tagId) => ({ tagId })) },
+        tags: { create: tagIds.map((tagId) => ({ tagId })) },
       },
       include: promptInclude,
     });
@@ -279,10 +302,20 @@ export async function updatePrompt(
       });
     }
 
-    if (input.tagIds !== undefined) {
+    // New tags without a full list of tags are added to the ones it has.
+    if (input.tagIds !== undefined || input.newTags?.length) {
+      const current =
+        input.tagIds ??
+        (
+          await tx.promptTag.findMany({
+            where: { promptId: id },
+            select: { tagId: true },
+          })
+        ).map((tag) => tag.tagId);
+      const tagIds = await withNewTags(tx, ownerId, current, input);
       await tx.promptTag.deleteMany({ where: { promptId: id } });
       await tx.promptTag.createMany({
-        data: input.tagIds.map((tagId) => ({ promptId: id, tagId })),
+        data: tagIds.map((tagId) => ({ promptId: id, tagId })),
       });
     }
 

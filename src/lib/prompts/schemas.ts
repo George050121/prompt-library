@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { tagNameSchema } from "@/lib/tags/names";
+
 // Validation for prompt input. Shared by the server actions and, later, the
 // prompt form (PRO-11), so both show the same messages.
 
@@ -12,6 +14,8 @@ export const PROMPT_LIMITS = {
 } as const;
 
 const id = z.string().trim().min(1);
+
+const TOO_MANY_TAGS = `Use at most ${PROMPT_LIMITS.tags} tags.`;
 
 // Optional text: trimmed, and an empty string is stored as null.
 function optionalText(max: number, label: string) {
@@ -49,8 +53,15 @@ const promptFields = z.object({
   categoryId: id.nullable().optional(),
   tagIds: z
     .array(id)
-    .max(PROMPT_LIMITS.tags, `Use at most ${PROMPT_LIMITS.tags} tags.`)
+    .max(PROMPT_LIMITS.tags, TOO_MANY_TAGS)
     .transform((ids) => [...new Set(ids)])
+    .optional(),
+  // Tags typed by name in the form that the user doesn't have yet. Saving the
+  // prompt creates them.
+  newTags: z
+    .array(tagNameSchema)
+    .max(PROMPT_LIMITS.tags, TOO_MANY_TAGS)
+    .transform((names) => [...new Set(names)])
     .optional(),
   isFavorite: z.boolean().optional(),
 });
@@ -58,11 +69,33 @@ const promptFields = z.object({
 // A short "what changed" note, saved on the version a save creates.
 const note = optionalText(PROMPT_LIMITS.note, "The note");
 
-export const createPromptSchema = promptFields.extend({ note });
+/** Existing and new tags together stay within the limit. */
+function withinTagLimit(
+  input: { tagIds?: string[]; newTags?: string[] },
+  context: z.RefinementCtx,
+) {
+  if (
+    (input.tagIds?.length ?? 0) + (input.newTags?.length ?? 0) >
+    PROMPT_LIMITS.tags
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["tagIds"],
+      message: TOO_MANY_TAGS,
+    });
+  }
+}
+
+export const createPromptSchema = promptFields
+  .extend({ note })
+  .superRefine(withinTagLimit);
 
 // Every field is optional: send only what changes (for example `{ folderId }` to
 // move a prompt, or `{ isFavorite }` to star it).
-export const updatePromptSchema = promptFields.partial().extend({ note });
+export const updatePromptSchema = promptFields
+  .partial()
+  .extend({ note })
+  .superRefine(withinTagLimit);
 
 export type CreatePromptInput = z.infer<typeof createPromptSchema>;
 export type UpdatePromptInput = z.infer<typeof updatePromptSchema>;

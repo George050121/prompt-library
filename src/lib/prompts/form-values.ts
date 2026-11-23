@@ -14,6 +14,8 @@ export type PromptFormValues = {
   folderId: string;
   categoryId: string;
   tagIds: string[];
+  /** Tags typed in that don't exist yet, by name. Saving creates them. */
+  newTags: string[];
   /** "What changed", saved on the version a save creates. */
   note: string;
 };
@@ -35,6 +37,7 @@ export const emptyFormValues: PromptFormValues = {
   folderId: "",
   categoryId: "",
   tagIds: [],
+  newTags: [],
   note: "",
 };
 
@@ -46,6 +49,7 @@ export function toFormValues(prompt: PromptDTO): PromptFormValues {
     folderId: prompt.folder?.id ?? "",
     categoryId: prompt.category?.id ?? "",
     tagIds: prompt.tags.map((tag) => tag.id),
+    newTags: [],
     note: "",
   };
 }
@@ -61,6 +65,7 @@ export function toCreateInput(values: PromptFormValues): CreatePromptInput {
     folderId: orNull(values.folderId),
     categoryId: orNull(values.categoryId),
     tagIds: values.tagIds,
+    newTags: values.newTags,
     note: values.note,
   };
 }
@@ -94,7 +99,11 @@ export function toUpdateInput(
     input.folderId = orNull(values.folderId);
   if (values.categoryId !== initial.categoryId)
     input.categoryId = orNull(values.categoryId);
-  if (!sameTags(values.tagIds, initial.tagIds)) input.tagIds = values.tagIds;
+  // A new tag changes the tags too: send the whole list with it.
+  if (!sameTags(values.tagIds, initial.tagIds) || values.newTags.length > 0) {
+    input.tagIds = values.tagIds;
+    if (values.newTags.length > 0) input.newTags = values.newTags;
+  }
   if (changesContent(initial, values) && values.note.trim() !== "")
     input.note = values.note;
   return input;
