@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { pluralize } from "@/lib/format";
 import { type LibraryParams, libraryHref } from "@/lib/library-params";
-import { listMyPrompts } from "@/lib/prompts/queries";
+import { getMyPromptFormOptions, listMyPrompts } from "@/lib/prompts/queries";
 
 import { Pagination, ViewToggle } from "./library-controls";
 import { PromptCard } from "./prompt-card";
@@ -35,12 +35,16 @@ export async function PromptLibrary({
   /** What to show when there are no prompts. */
   empty: React.ReactNode;
 }) {
-  const result = await listMyPrompts({
-    page: params.page,
-    pageSize: PAGE_SIZE,
-    ...(folderId !== undefined && { folderId }),
-    ...(folderIds && { folderIds }),
-  });
+  const [result, options] = await Promise.all([
+    listMyPrompts({
+      page: params.page,
+      pageSize: PAGE_SIZE,
+      ...(folderId !== undefined && { folderId }),
+      ...(folderIds && { folderIds }),
+    }),
+    // Folders, categories and tags for each prompt's menu and the list's actions.
+    getMyPromptFormOptions(),
+  ]);
   const now = new Date();
 
   if (result.total === 0) return empty;
@@ -67,12 +71,12 @@ export async function PromptLibrary({
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {result.items.map((prompt) => (
             <li key={prompt.id}>
-              <PromptCard prompt={prompt} now={now} />
+              <PromptCard prompt={prompt} now={now} folders={options.folders} />
             </li>
           ))}
         </ul>
       ) : (
-        <PromptList prompts={result.items} now={now} />
+        <PromptList prompts={result.items} now={now} options={options} />
       )}
 
       <Pagination

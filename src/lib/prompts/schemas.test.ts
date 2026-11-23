@@ -5,6 +5,7 @@ import {
   createPromptSchema,
   fieldErrorsFrom,
   listPromptsSchema,
+  movePromptsSchema,
   PROMPT_LIMITS,
   updatePromptSchema,
 } from "./schemas";
@@ -112,5 +113,21 @@ describe("listPromptsSchema", () => {
   it("rejects unknown sorts and oversized pages", () => {
     expect(listPromptsSchema.safeParse({ sort: "random" }).success).toBe(false);
     expect(listPromptsSchema.safeParse({ pageSize: 1000 }).success).toBe(false);
+  });
+});
+
+describe("movePromptsSchema", () => {
+  it("takes 1 to 100 prompt IDs, without repeats, and a folder or null", () => {
+    expect(
+      movePromptsSchema.parse({ ids: ["a", "b", "a"], folderId: null }),
+    ).toEqual({ ids: ["a", "b"], folderId: null });
+    expect(
+      movePromptsSchema.safeParse({ ids: [], folderId: "f" }).success,
+    ).toBe(false);
+    const tooMany = Array.from({ length: 101 }, (_, index) => `p${index}`);
+    expect(
+      movePromptsSchema.safeParse({ ids: tooMany, folderId: "f" }).success,
+    ).toBe(false);
+    expect(movePromptsSchema.safeParse({ ids: ["a"] }).success).toBe(false);
   });
 });

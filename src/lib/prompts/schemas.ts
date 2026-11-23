@@ -67,6 +67,29 @@ export const updatePromptSchema = promptFields.partial().extend({ note });
 export type CreatePromptInput = z.infer<typeof createPromptSchema>;
 export type UpdatePromptInput = z.infer<typeof updatePromptSchema>;
 
+// Changes to several prompts at once. A page shows at most 100 prompts.
+const promptIds = z
+  .array(id)
+  .min(1, "Select at least one prompt.")
+  .max(100, "Select at most 100 prompts.")
+  .transform((ids) => [...new Set(ids)]);
+
+export const movePromptsSchema = z.object({
+  ids: promptIds,
+  // The folder to move them to, or null for no folder.
+  folderId: id.nullable(),
+});
+
+export const setPromptsCategorySchema = z.object({
+  ids: promptIds,
+  // The category to set, or null for none.
+  categoryId: id.nullable(),
+});
+
+export const addTagToPromptsSchema = z.object({ ids: promptIds, tagId: id });
+
+export const promptIdsSchema = z.object({ ids: promptIds });
+
 // Sorting and filtering for the library list. Later issues add more sorts (PRO-27)
 // and filters (PRO-24, PRO-25).
 export const PROMPT_SORTS = ["updated", "created", "title"] as const;

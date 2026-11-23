@@ -32,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { FolderOption } from "@/lib/folder-tree";
 import { shorten } from "@/lib/format";
 import {
   type ActionFailure,
@@ -43,6 +44,7 @@ import {
 import { TRASH_DAYS } from "@/lib/prompts/trash";
 
 import { CopyButton } from "./copy-button";
+import { MoveToFolderDialog } from "./move-to-folder-dialog";
 
 const OFFLINE = "Check your connection and try again.";
 
@@ -80,20 +82,23 @@ async function undoDelete(
   }
 }
 
-function ComingSoon() {
-  return (
-    <span className="ml-auto text-xs text-muted-foreground">Coming soon</span>
-  );
-}
-
 /** Copy, Edit and the "More" menu on a prompt's page. */
 export function PromptActions({
   prompt,
+  folders,
 }: {
-  prompt: { id: string; title: string; body: string };
+  prompt: {
+    id: string;
+    title: string;
+    body: string;
+    folder: { id: string; name: string } | null;
+  };
+  /** The user's folders, for "Move to folder…". */
+  folders: FolderOption[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [duplicating, startDuplicate] = useTransition();
   const [deleting, startDelete] = useTransition();
@@ -179,11 +184,9 @@ export function PromptActions({
               <CopyPlus />
               Duplicate
             </DropdownMenuItem>
-            {/* The "Move to…" dialog comes in PRO-20. Edit can change the folder meanwhile. */}
-            <DropdownMenuItem disabled>
+            <DropdownMenuItem onClick={() => setMoving(true)}>
               <FolderInput />
               Move to folder…
-              <ComingSoon />
             </DropdownMenuItem>
             <DropdownMenuLinkItem
               closeOnClick
@@ -215,6 +218,19 @@ export function PromptActions({
           {error}
         </p>
       ) : null}
+
+      <MoveToFolderDialog
+        open={moving}
+        onOpenChange={setMoving}
+        prompts={[
+          {
+            id: prompt.id,
+            title: prompt.title,
+            folderId: prompt.folder?.id ?? null,
+          },
+        ]}
+        folders={folders}
+      />
 
       <AlertDialog
         open={confirmingDelete}

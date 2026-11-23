@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma, PromptVersionSource } from "@/generated/prisma/client";
+import { Prisma, type PromptVersionSource } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import {
   type FolderCrumb,
@@ -633,4 +633,108 @@ export async function getPromptFormOptions(
     }),
   ]);
   return { folders: folderOptions(folders), categories, tags };
+}
+
+// ---------------------------------------------------------------------------
+// Bulk changes
+// ---------------------------------------------------------------------------
+
+// Changes to several prompts at once, from the list's selection or a single
+// prompt's "Move to…". Each one only touches the owner's prompts that aren't in
+// the trash, and returns how many it changed. Filing a prompt away isn't
+// editing it, so like the trash these leave updatedAt alone (raw SQL).
+
+const idList = (ids: string[]) => Prisma.join(ids);
+
+/** Moves prompts into a folder, or out of any folder with null. */
+export async function movePrompts(
+  ownerId: string,
+  ids: string[],
+  folderId: string | null,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await assertReferencesOwned(tx, ownerId, { folderId });
+    return tx.$executeRaw`
+      UPDATE "Prompt" SET "folderId" = ${folderId}
+      WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+        AND "id" IN (${idList(ids)})`;
+  });
+}
+
+/** Sets the category of prompts, or clears it with null. */
+export async function setPromptsCategory(
+  ownerId: string,
+  ids: string[],
+  categoryId: string | null,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await assertReferencesOwned(tx, ownerId, { categoryId });
+    return tx.$executeRaw`
+      UPDATE "Prompt" SET "categoryId" = ${categoryId}
+      WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+        AND "id" IN (${idList(ids)})`;
+  });
+}
+
+export type AddTagResult = {
+  /** Prompts that got the tag. */
+  added: number;
+  /** Prompts that already had it. */
+  alreadyTagged: number;
+  /** Prompts skipped because they have the most tags allowed. */
+  full: number;
+};
+
+/** Adds a tag to prompts that don't have it, up to the tag limit. */
+export async function addTagToPrompts(
+  ownerId: string,
+  ids: string[],
+  tagId: string,
+): Promise<AddTagResult> {
+  return prisma.$transaction(async (tx) => {
+    await assertReferencesOwned(tx, ownerId, { tagIds: [tagId] });
+    const prompts = await tx.prompt.findMany({
+      where: { id: { in: ids }, ownerId, deletedAt: null },
+      select: {
+        id: true,
+        tags: { where: { tagId }, select: { tagId: true } },
+        _count: { select: { tags: true } },
+      },
+    });
+    const untagged = prompts.filter((prompt) => prompt.tags.length === 0);
+    const room = untagged.filter(
+      (prompt) => prompt._count.tags < PROMPT_LIMITS.tags,
+    );
+    await tx.promptTag.createMany({
+      data: room.map((prompt) => ({ promptId: prompt.id, tagId })),
+      skipDuplicates: true,
+    });
+    return {
+      added: room.length,
+      alreadyTagged: prompts.length - untagged.length,
+      full: untagged.length - room.length,
+    };
+  });
+}
+
+/** Moves prompts to the trash. */
+export async function deletePrompts(
+  ownerId: string,
+  ids: string[],
+): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "Prompt" SET "deletedAt" = now() AT TIME ZONE 'UTC'
+    WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+      AND "id" IN (${idList(ids)})`;
+}
+
+/** Takes prompts back out of the trash, if they're still in it. */
+export async function restorePrompts(
+  ownerId: string,
+  ids: string[],
+): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "Prompt" SET "deletedAt" = NULL
+    WHERE "ownerId" = ${ownerId} AND "id" IN (${idList(ids)})
+      AND "deletedAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${TRASH_DAYS}::int)`;
 }

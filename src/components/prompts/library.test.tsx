@@ -13,6 +13,17 @@ vi.mock("@/lib/prompts/actions", () => ({
   recordPromptCopyAction: vi.fn(),
 }));
 
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+const options = {
+  folders: [{ id: "f1", path: "Emails" }],
+  categories: [],
+  tags: [],
+};
+
 const recordCopyAction = vi.mocked(recordPromptCopyAction);
 
 afterEach(() => {
@@ -49,7 +60,9 @@ function makePrompt(overrides: Partial<PromptDTO> = {}): PromptDTO {
 
 describe("PromptCard", () => {
   it("shows the title, the start of the prompt and its details, and links to it", () => {
-    render(<PromptCard prompt={makePrompt()} now={now} />);
+    render(
+      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+    );
 
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("href", "/prompts/p1");
@@ -75,7 +88,7 @@ describe("PromptCard", () => {
     recordCopyAction.mockResolvedValue({ ok: true, data: null });
     // No variables, so it copies straight away (see copy-button.test.tsx).
     const prompt = makePrompt({ body: "Summarize these notes." });
-    render(<PromptCard prompt={prompt} now={now} />);
+    render(<PromptCard prompt={prompt} now={now} folders={options.folders} />);
 
     const copy = screen.getByRole("button", {
       name: "Copy “Follow-up email after a meeting”",
@@ -88,7 +101,9 @@ describe("PromptCard", () => {
   });
 
   it("shows three tags and a count for the rest", () => {
-    render(<PromptCard prompt={makePrompt()} now={now} />);
+    render(
+      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+    );
 
     const tags = screen.getByRole("list", { name: "Tags" });
     expect(
@@ -108,6 +123,7 @@ describe("PromptCard", () => {
           isFavorite: false,
         })}
         now={now}
+        folders={options.folders}
       />,
     );
 
@@ -133,6 +149,7 @@ describe("PromptList", () => {
           }),
         ]}
         now={now}
+        options={options}
       />,
     );
 
