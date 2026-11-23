@@ -11,6 +11,7 @@ import {
   sameFolderName,
   subtreeHeight,
   treeIds,
+  treeOptions,
 } from "./folder-tree";
 
 const folder = (
@@ -238,6 +239,22 @@ describe("findFolderPath and treeIds", () => {
       "emails",
       "drafts",
       "meetings",
+    ]);
+  });
+});
+
+describe("treeOptions", () => {
+  it("lists a nested tree's folders in order with their paths", () => {
+    const node = (
+      id: string,
+      children: ReturnType<typeof buildFolderTree> = [],
+    ) => ({ id, name: id, parentId: null, promptCount: 0, children });
+    expect(
+      treeOptions([node("Work", [node("Emails")]), node("Personal")]),
+    ).toEqual([
+      { id: "Work", path: "Work" },
+      { id: "Emails", path: "Work / Emails" },
+      { id: "Personal", path: "Personal" },
     ]);
   });
 });

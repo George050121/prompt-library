@@ -101,6 +101,14 @@ export function findFolderPath(tree: FolderNode[], id: string): FolderNode[] {
   return [];
 }
 
+/** Folders in tree order with their full paths, from a nested tree. */
+export function treeOptions(tree: FolderNode[], prefix = ""): FolderOption[] {
+  return tree.flatMap((node) => {
+    const path = prefix ? `${prefix} / ${node.name}` : node.name;
+    return [{ id: node.id, path }, ...treeOptions(node.children, path)];
+  });
+}
+
 /** The IDs of these folders and every folder inside them. */
 export function treeIds(nodes: FolderNode[]): string[] {
   return nodes.flatMap((node) => [node.id, ...treeIds(node.children)]);

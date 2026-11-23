@@ -8,6 +8,7 @@ import type { FolderNode } from "@/lib/folder-tree";
 import {
   createFolderAction,
   deleteFolderAction,
+  moveFolderAction,
   renameFolderAction,
 } from "@/lib/folders/actions";
 
@@ -18,6 +19,7 @@ vi.mock("@/lib/folders/actions", () => ({
   createFolderAction: vi.fn(),
   renameFolderAction: vi.fn(),
   deleteFolderAction: vi.fn(),
+  moveFolderAction: vi.fn(),
 }));
 
 const replace = vi.fn();
@@ -32,6 +34,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 const createAction = vi.mocked(createFolderAction);
 const renameAction = vi.mocked(renameFolderAction);
 const deleteAction = vi.mocked(deleteFolderAction);
+const moveAction = vi.mocked(moveFolderAction);
 
 const folder = (
   id: string,
@@ -249,6 +252,73 @@ describe("creating folders", () => {
         name: "Folders nest 10 levels at most",
       }),
     ).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("moving folders from the menu", () => {
+  const moved = { id: "x", name: "X", parentId: null, sortOrder: 0 };
+
+  it("moves a folder up or down among its siblings", async () => {
+    moveAction.mockResolvedValue({ ok: true, data: moved });
+    const { user } = renderTree();
+
+    let menu = await openMenu(user, "Work");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move up" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(within(menu).getByRole("menuitem", { name: "Move down" }));
+    expect(moveAction).toHaveBeenCalledWith("work", {
+      parentId: null,
+      position: 1,
+    });
+
+    menu = await openMenu(user, "Personal");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Move down" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.click(within(menu).getByRole("menuitem", { name: "Move up" }));
+    expect(moveAction).toHaveBeenLastCalledWith("personal", {
+      parentId: null,
+      position: 0,
+    });
+  });
+
+  it("moves a folder into another one, or to the top level, with Move to…", async () => {
+    moveAction.mockResolvedValue({ ok: true, data: moved });
+    const { user } = renderTree({ initialOpen: ["work"] });
+
+    const menu = await openMenu(user, "Emails");
+    await user.click(within(menu).getByRole("menuitem", { name: "Move to…" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Move “Emails” to…",
+    });
+    // Not itself or its subfolders, and where it is now can't be chosen.
+    expect(
+      within(dialog)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Top levelNot in another folder", "WorkCurrent", "Personal"]);
+
+    await user.click(within(dialog).getByRole("option", { name: /Top level/ }));
+    expect(moveAction).toHaveBeenCalledWith("emails", { parentId: null });
+    expect(
+      await screen.findByText("Moved “Emails” to the top level."),
+    ).toBeInTheDocument();
+  });
+
+  it("says why a move didn't work", async () => {
+    moveAction.mockResolvedValue({
+      ok: false,
+      error: "invalid",
+      fieldErrors: { parentId: ["Folders can only nest 10 levels deep."] },
+    });
+    const { user } = renderTree();
+
+    const menu = await openMenu(user, "Work");
+    await user.click(within(menu).getByRole("menuitem", { name: "Move down" }));
+    expect(
+      await screen.findByText("Folders can only nest 10 levels deep."),
+    ).toBeInTheDocument();
   });
 });
 
