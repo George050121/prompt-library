@@ -1,4 +1,5 @@
-// The library page's URL state: grid or list view, and the page number.
+// The URL state of a page of prompts (the library or a folder): grid or list
+// view, and the page number.
 // Kept in the URL so a view can be bookmarked, shared and survives a reload.
 
 export type LibraryView = "grid" | "list";
@@ -17,11 +18,14 @@ export function parseLibraryParams(searchParams: SearchParams): LibraryParams {
   return { view, page: Number.isFinite(page) && page > 0 ? page : 1 };
 }
 
-/** The library URL for these params, leaving out defaults ("/" for grid, page 1). */
-export function libraryHref({ view, page }: LibraryParams): string {
+/**
+ * The URL for these params on a prompt list page, the library ("/") unless
+ * another path is given, such as a folder's page. Defaults are left out.
+ */
+export function libraryHref({ view, page }: LibraryParams, path = "/"): string {
   const params = new URLSearchParams();
   if (view !== "grid") params.set("view", view);
   if (page > 1) params.set("page", String(page));
   const query = params.toString();
-  return query ? `/?${query}` : "/";
+  return query ? `${path}?${query}` : path;
 }

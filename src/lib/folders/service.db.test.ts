@@ -11,6 +11,7 @@ import {
   deleteFolder,
   FolderNotFoundError,
   FolderRuleError,
+  getFolder,
   getFolderTree,
   moveFolder,
   renameFolder,
@@ -530,6 +531,17 @@ describe("deleteFolder, moving the contents to the trash", () => {
       );
     }
     expect(await prisma.folder.count({ where: { id: theirs.id } })).toBe(1);
+  });
+});
+
+describe("getFolder", () => {
+  it("returns the owner's folder, or null for anyone else's", async () => {
+    const work = await folder("Work");
+    expect(await getFolder(owner, work.id)).toEqual(work);
+    expect(await getFolder(owner, "missing")).toBeNull();
+
+    const someoneElse = await createUser();
+    expect(await getFolder(someoneElse, work.id)).toBeNull();
   });
 });
 

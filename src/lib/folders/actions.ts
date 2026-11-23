@@ -18,8 +18,8 @@ import type { DeleteFolderResult, FolderDTO } from "./service";
 
 // Server actions for the signed-in user's folders. Like the prompt actions,
 // each one checks the session, validates its input, and returns a result the
-// UI can show instead of throwing. Every change refreshes the page, so the
-// sidebar's folder tree is up to date.
+// UI can show instead of throwing. Every change but delete refreshes the page,
+// so the sidebar's folder tree is up to date.
 
 function invalid(error: z.ZodError): ActionFailure {
   return { ok: false, error: "invalid", fieldErrors: fieldErrorsFrom(error) };
@@ -91,7 +91,9 @@ export async function moveFolderAction(
 
 /**
  * Deletes a folder: `{ contents: "move" | "trash" }`, "move" by default. See
- * deleteFolder for what each option does.
+ * deleteFolder for what each option does. It doesn't refresh the page, because
+ * on the deleted folder's own page that would show "not found": the caller
+ * moves on to another page if it needs to, then refreshes.
  */
 export async function deleteFolderAction(
   id: string,
@@ -106,7 +108,6 @@ export async function deleteFolderAction(
       id,
       parsed.data.contents,
     );
-    refresh();
     return { ok: true, data: result };
   } catch (error) {
     return failure(error);

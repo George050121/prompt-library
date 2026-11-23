@@ -13,7 +13,14 @@ const views = [
   { value: "list", label: "List", icon: List },
 ] as const;
 
-export function ViewToggle({ params }: { params: LibraryParams }) {
+export function ViewToggle({
+  params,
+  path,
+}: {
+  params: LibraryParams;
+  /** The page's path, if it isn't the library: a folder's, for example. */
+  path?: string;
+}) {
   return (
     <div
       role="group"
@@ -25,7 +32,7 @@ export function ViewToggle({ params }: { params: LibraryParams }) {
         return (
           <Link
             key={value}
-            href={libraryHref({ ...params, view: value })}
+            href={libraryHref({ ...params, view: value }, path)}
             aria-current={active ? "true" : undefined}
             className={cn(
               buttonVariants({
@@ -48,10 +55,13 @@ export function Pagination({
   params,
   total,
   pageSize,
+  path,
 }: {
   params: LibraryParams;
   total: number;
   pageSize: number;
+  /** The page's path, if it isn't the library: a folder's, for example. */
+  path?: string;
 }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (totalPages <= 1) return null;
@@ -67,7 +77,7 @@ export function Pagination({
     >
       {page > 1 ? (
         <Link
-          href={libraryHref({ ...params, page: page - 1 })}
+          href={libraryHref({ ...params, page: page - 1 }, path)}
           className={linkClass}
           rel="prev"
         >
@@ -85,7 +95,7 @@ export function Pagination({
       </span>
       {page < totalPages ? (
         <Link
-          href={libraryHref({ ...params, page: page + 1 })}
+          href={libraryHref({ ...params, page: page + 1 }, path)}
           className={linkClass}
           rel="next"
         >
