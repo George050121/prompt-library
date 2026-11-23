@@ -4,7 +4,6 @@ import {
   changesContent,
   emptyFormValues,
   estimateTokens,
-  folderOptions,
   hasChanges,
   type PromptFormValues,
   toCreateInput,
@@ -83,38 +82,5 @@ describe("estimateTokens", () => {
     expect(estimateTokens("   ")).toBe(0);
     expect(estimateTokens("Hi")).toBe(1);
     expect(estimateTokens("x".repeat(400))).toBe(100);
-  });
-});
-
-describe("folderOptions", () => {
-  const folder = (
-    id: string,
-    name: string,
-    parentId: string | null = null,
-    sortOrder = 0,
-  ) => ({ id, name, parentId, sortOrder });
-
-  it("lists folders in tree order with their full paths", () => {
-    expect(
-      folderOptions([
-        folder("emails", "Emails", "work"),
-        folder("personal", "Personal", null, 1),
-        folder("work", "Work", null, 0),
-        folder("meetings", "Meetings", "work"),
-        folder("weekly", "Weekly", "meetings"),
-      ]),
-    ).toEqual([
-      { id: "work", path: "Work" },
-      { id: "emails", path: "Work / Emails" },
-      { id: "meetings", path: "Work / Meetings" },
-      { id: "weekly", path: "Work / Meetings / Weekly" },
-      { id: "personal", path: "Personal" },
-    ]);
-  });
-
-  it("puts a folder whose parent is missing at the top level", () => {
-    expect(folderOptions([folder("orphan", "Orphan", "gone")])).toEqual([
-      { id: "orphan", path: "Orphan" },
-    ]);
   });
 });

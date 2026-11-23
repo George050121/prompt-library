@@ -1,3 +1,5 @@
+import type { FolderOption } from "@/lib/folder-tree";
+
 import type { CreatePromptInput, UpdatePromptInput } from "./schemas";
 import type { PromptDTO } from "./service";
 
@@ -16,7 +18,6 @@ export type PromptFormValues = {
   note: string;
 };
 
-export type FolderOption = { id: string; path: string };
 export type CategoryOption = { id: string; name: string; color: string };
 export type TagOption = { id: string; name: string };
 
@@ -115,43 +116,4 @@ export function hasChanges(
  */
 export function estimateTokens(text: string): number {
   return text.trim() === "" ? 0 : Math.ceil(text.length / 4);
-}
-
-/**
- * Folders in tree order (parents first, then their children by sort order and
- * name), each with its full path such as "Work / Emails".
- */
-export function folderOptions(
-  folders: {
-    id: string;
-    name: string;
-    parentId: string | null;
-    sortOrder: number;
-  }[],
-): FolderOption[] {
-  const children = new Map<string | null, typeof folders>();
-  for (const folder of folders) {
-    // A parent that isn't in the list (it shouldn't happen) puts the folder at the top.
-    const parentId =
-      folder.parentId && folders.some((f) => f.id === folder.parentId)
-        ? folder.parentId
-        : null;
-    children.set(parentId, [...(children.get(parentId) ?? []), folder]);
-  }
-
-  const options: FolderOption[] = [];
-  const visit = (parentId: string | null, prefix: string, depth: number) => {
-    // Folders can't nest in a loop, but stop anyway rather than recurse forever.
-    if (depth > 20) return;
-    const siblings = [...(children.get(parentId) ?? [])].sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
-    );
-    for (const folder of siblings) {
-      const path = prefix ? `${prefix} / ${folder.name}` : folder.name;
-      options.push({ id: folder.id, path });
-      visit(folder.id, path, depth + 1);
-    }
-  };
-  visit(null, "", 0);
-  return options;
 }
