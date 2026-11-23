@@ -1,26 +1,37 @@
 import { Star } from "lucide-react";
 import Link from "next/link";
 
+import type { FolderOption } from "@/lib/folder-tree";
 import { excerpt } from "@/lib/format";
 import type { PromptDTO } from "@/lib/prompts/service";
 
 import { CopyButton } from "./copy-button";
+import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 /**
  * One prompt in the library grid. The whole card links to the prompt, and a
- * copy button sits in its top corner. The button is laid over the card rather
- * than inside the link, since a link can't contain a button.
+ * copy button and "…" menu sit in its top corner. They're laid over the card
+ * rather than inside the link, since a link can't contain buttons.
  */
-export function PromptCard({ prompt, now }: { prompt: PromptDTO; now: Date }) {
+export function PromptCard({
+  prompt,
+  now,
+  folders,
+}: {
+  prompt: PromptDTO;
+  now: Date;
+  /** The user's folders, for "Move to…". */
+  folders: FolderOption[];
+}) {
   return (
     <div className="group/card relative h-full">
       <Link
         href={`/prompts/${prompt.id}`}
         className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors outline-none group-hover/card:border-foreground/20 group-hover/card:bg-muted/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        {/* Room on the right for the copy button. */}
-        <div className="flex items-start justify-between gap-2 pr-8">
+        {/* Room on the right for the copy button and menu. */}
+        <div className="flex items-start justify-between gap-2 pr-16">
           <h3 className="line-clamp-2 leading-snug font-medium">
             {prompt.title}
           </h3>
@@ -50,8 +61,9 @@ export function PromptCard({ prompt, now }: { prompt: PromptDTO; now: Date }) {
           </div>
         </div>
       </Link>
-      <div className="absolute top-3 right-3">
+      <div className="absolute top-3 right-3 flex gap-0.5">
         <CopyButton prompt={prompt} iconOnly />
+        <PromptItemMenu prompt={prompt} folders={folders} />
       </div>
     </div>
   );

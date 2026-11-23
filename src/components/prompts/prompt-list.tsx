@@ -1,68 +1,150 @@
+"use client";
+
 import { Star } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
+import type { PromptFormOptions } from "@/lib/prompts/form-values";
 import type { PromptDTO } from "@/lib/prompts/service";
+import { toggleSelection } from "@/lib/selection";
 
+import { BulkActionsBar } from "./bulk-actions-bar";
 import { CopyButton } from "./copy-button";
+import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
+const checkboxClass =
+  "size-4 shrink-0 cursor-pointer rounded accent-primary select-none";
+
 /**
- * The library as compact rows. Each row links to the prompt and ends with a
- * copy button, laid over the row since a link can't contain a button.
+ * The library as compact rows. Each row links to the prompt, with a checkbox
+ * before it and a copy button and "…" menu after it, laid over the row since
+ * a link can't contain other controls. Checking rows (Shift-click checks a
+ * range) brings up a bar of actions for them.
  */
 export function PromptList({
   prompts,
   now,
+  options,
 }: {
   prompts: PromptDTO[];
   now: Date;
+  /** The user's folders, categories and tags, for the actions. */
+  options: PromptFormOptions;
 }) {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // The last row clicked, where a Shift-click range starts.
+  const [anchor, setAnchor] = useState<number | null>(null);
+
+  const ids = prompts.map((prompt) => prompt.id);
+  // Only rows on this page count: a prompt that moved away or a previous page's
+  // selection drops out.
+  const chosen = prompts.filter((prompt) => selected.has(prompt.id));
+  const allChecked = prompts.length > 0 && chosen.length === prompts.length;
+
+  function toggle(index: number, shift: boolean) {
+    setSelected((current) =>
+      toggleSelection(ids, current, index, { shift, anchor }),
+    );
+    setAnchor(index);
+  }
+
+  function clear() {
+    setSelected(new Set());
+    setAnchor(null);
+  }
+
   return (
-    <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-      {prompts.map((prompt) => (
-        <li key={prompt.id} className="group/row relative">
-          <Link
-            href={`/prompts/${prompt.id}`}
-            className="grid gap-2 py-3 pr-12 pl-4 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate font-medium">{prompt.title}</span>
-                {prompt.isFavorite ? (
-                  <span className="shrink-0" title="Favorite">
-                    <Star
-                      className="size-3.5 fill-amber-400 text-amber-400"
-                      aria-hidden
-                    />
-                    <span className="sr-only">Favorite</span>
-                  </span>
-                ) : null}
+    <div className="space-y-2">
+      <label className="flex w-fit items-center gap-3 px-4 text-sm text-muted-foreground">
+        <input
+          type="checkbox"
+          className={checkboxClass}
+          checked={allChecked}
+          ref={(input) => {
+            if (input) input.indeterminate = chosen.length > 0 && !allChecked;
+          }}
+          onChange={() => {
+            if (allChecked) clear();
+            else setSelected(new Set(ids));
+          }}
+        />
+        {chosen.length > 0
+          ? `${chosen.length} of ${prompts.length} selected`
+          : "Select all"}
+      </label>
+
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        {prompts.map((prompt, index) => {
+          const isSelected = selected.has(prompt.id);
+          return (
+            <li
+              key={prompt.id}
+              data-selected={isSelected || undefined}
+              className="group/row relative data-selected:bg-muted/50"
+            >
+              <Link
+                href={`/prompts/${prompt.id}`}
+                className="grid gap-2 py-3 pr-20 pl-12 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{prompt.title}</span>
+                    {prompt.isFavorite ? (
+                      <span className="shrink-0" title="Favorite">
+                        <Star
+                          className="size-3.5 fill-amber-400 text-amber-400"
+                          aria-hidden
+                        />
+                        <span className="sr-only">Favorite</span>
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="truncate text-sm text-muted-foreground">
+                    {firstLine(prompt.body)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:justify-end">
+                  <TagList tags={prompt.tags} max={2} />
+                  {prompt.category ? (
+                    <CategoryBadge category={prompt.category} />
+                  ) : null}
+                  {prompt.folder ? (
+                    <FolderLabel folder={prompt.folder} />
+                  ) : null}
+                  <UpdatedAt
+                    date={prompt.updatedAt}
+                    now={now}
+                    className="md:w-24 md:text-right"
+                  />
+                </div>
+              </Link>
+              {/* Clicks around the controls still reach the row's link. */}
+              <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center *:pointer-events-auto">
+                <input
+                  type="checkbox"
+                  aria-label={`Select “${prompt.title}”`}
+                  className={checkboxClass}
+                  checked={isSelected}
+                  readOnly
+                  // A click, not a change, so Shift can be read for a range.
+                  onClick={(event) => toggle(index, event.shiftKey)}
+                />
               </div>
-              <p className="truncate text-sm text-muted-foreground">
-                {firstLine(prompt.body)}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:justify-end">
-              <TagList tags={prompt.tags} max={2} />
-              {prompt.category ? (
-                <CategoryBadge category={prompt.category} />
-              ) : null}
-              {prompt.folder ? <FolderLabel folder={prompt.folder} /> : null}
-              <UpdatedAt
-                date={prompt.updatedAt}
-                now={now}
-                className="md:w-24 md:text-right"
-              />
-            </div>
-          </Link>
-          {/* Clicks around the button still reach the row's link. */}
-          <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center *:pointer-events-auto">
-            <CopyButton prompt={prompt} iconOnly />
-          </div>
-        </li>
-      ))}
-    </ul>
+              <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-0.5 *:pointer-events-auto">
+                <CopyButton prompt={prompt} iconOnly />
+                <PromptItemMenu prompt={prompt} folders={options.folders} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      {chosen.length > 0 ? (
+        <BulkActionsBar selected={chosen} options={options} onDone={clear} />
+      ) : null}
+    </div>
   );
 }

@@ -15,7 +15,10 @@ import { TemplateText } from "@/components/prompts/template-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
-import { getMyPromptDetails } from "@/lib/prompts/queries";
+import {
+  getMyPromptDetails,
+  getMyPromptFormOptions,
+} from "@/lib/prompts/queries";
 
 export const metadata: Metadata = { title: "Prompt" };
 
@@ -34,7 +37,10 @@ async function PromptDetails({
   params,
 }: Pick<PageProps<"/prompts/[id]">, "params">) {
   const { id } = await params;
-  const details = await getMyPromptDetails(id);
+  const [details, options] = await Promise.all([
+    getMyPromptDetails(id),
+    getMyPromptFormOptions(),
+  ]);
   if (!details) notFound();
   const { prompt, folderTrail } = details;
   const now = new Date();
@@ -67,7 +73,9 @@ async function PromptDetails({
                   id: prompt.id,
                   title: prompt.title,
                   body: prompt.body,
+                  folder: prompt.folder,
                 }}
+                folders={options.folders}
               />
             </div>
             {prompt.description ? (

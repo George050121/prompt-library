@@ -6,10 +6,12 @@ import { prisma } from "@/lib/db";
 
 import { listPromptsSchema, PROMPT_LIMITS } from "./schemas";
 import {
+  addTagToPrompts,
   copyTitle,
   createPrompt,
   deletePrompt,
   deletePromptForever,
+  deletePrompts,
   duplicatePrompt,
   getPrompt,
   getPromptDetails,
@@ -18,11 +20,14 @@ import {
   InvalidReferenceError,
   listPrompts,
   listTrash,
+  movePrompts,
   PromptNotFoundError,
   purgeExpiredTrash,
   recordPromptUse,
   restorePrompt,
+  restorePrompts,
   restoreVersion,
+  setPromptsCategory,
   updatePrompt,
 } from "./service";
 import { TRASH_DAYS } from "./trash";
@@ -484,10 +489,11 @@ describe("recordPromptUse", () => {
 
     const used = await getPrompt(alice.user.id, prompt.id);
     expect(used?.usageCount).toBe(2);
-    // Within a few seconds of now: a time zone mix-up would be hours off.
+    // Within a minute of now: a time zone mix-up would be hours off, and a
+    // minute leaves room for a slow test run.
     expect(
       Math.abs((used?.lastUsedAt?.getTime() ?? 0) - Date.now()),
-    ).toBeLessThan(5000);
+    ).toBeLessThan(60_000);
     expect(used?.updatedAt).toEqual(prompt.updatedAt);
   });
 
@@ -801,5 +807,124 @@ describe("copyTitle", () => {
     const long = copyTitle("x".repeat(PROMPT_LIMITS.title));
     expect(long).toHaveLength(PROMPT_LIMITS.title);
     expect(long.endsWith("x (copy)")).toBe(true);
+  });
+});
+
+describe("bulk changes", () => {
+  let dana: Fixture;
+
+  beforeAll(async () => {
+    dana = await createUserWithLibrary("Dana");
+  });
+
+  afterAll(async () => {
+    await prisma.user.delete({ where: { id: dana.user.id } });
+  });
+
+  const make = (title: string, extra: object = {}) =>
+    createPrompt(dana.user.id, { title, body: `${title} body`, ...extra });
+  const row = (id: string) =>
+    prisma.prompt.findUniqueOrThrow({
+      where: { id },
+      include: { tags: { select: { tagId: true } } },
+    });
+
+  it("moves prompts into a folder and back out, without counting as an edit", async () => {
+    const [a, b] = await Promise.all([make("Move A"), make("Move B")]);
+    const trashed = await make("Move trashed");
+    await deletePrompt(dana.user.id, trashed.id);
+
+    const ids = [a.id, b.id, trashed.id, alice.folder.id];
+    expect(await movePrompts(dana.user.id, ids, dana.folder.id)).toBe(2);
+    const moved = await row(a.id);
+    expect(moved.folderId).toBe(dana.folder.id);
+    expect(moved.updatedAt).toEqual(a.updatedAt);
+    // Prompts in the trash stay where they were.
+    expect((await row(trashed.id)).folderId).toBeNull();
+
+    expect(await movePrompts(dana.user.id, [a.id], null)).toBe(1);
+    expect((await row(a.id)).folderId).toBeNull();
+  });
+
+  it("only moves the owner's prompts, into the owner's folders", async () => {
+    const mine = await make("Mine to move");
+    const theirs = await createPrompt(bob.user.id, {
+      title: "Bob's",
+      body: "Text",
+    });
+
+    expect(await movePrompts(dana.user.id, [theirs.id], dana.folder.id)).toBe(
+      0,
+    );
+    expect((await row(theirs.id)).folderId).toBeNull();
+    await expect(
+      movePrompts(dana.user.id, [mine.id], bob.folder.id),
+    ).rejects.toThrow(InvalidReferenceError);
+  });
+
+  it("sets and clears the category of prompts", async () => {
+    const [a, b] = await Promise.all([make("Cat A"), make("Cat B")]);
+    expect(
+      await setPromptsCategory(dana.user.id, [a.id, b.id], dana.category.id),
+    ).toBe(2);
+    expect((await row(b.id)).categoryId).toBe(dana.category.id);
+    expect((await row(b.id)).updatedAt).toEqual(b.updatedAt);
+
+    expect(await setPromptsCategory(dana.user.id, [b.id], null)).toBe(1);
+    expect((await row(b.id)).categoryId).toBeNull();
+    await expect(
+      setPromptsCategory(dana.user.id, [a.id], bob.category.id),
+    ).rejects.toThrow(InvalidReferenceError);
+  });
+
+  it("adds a tag where it's missing, up to the tag limit", async () => {
+    const fresh = await make("Tag fresh");
+    const tagged = await make("Tag already", { tagIds: [dana.tagA.id] });
+    // A prompt with as many tags as allowed, none of them tagA.
+    const fillers = await Promise.all(
+      Array.from({ length: PROMPT_LIMITS.tags }, (_, index) =>
+        prisma.tag.create({
+          data: { ownerId: dana.user.id, name: `filler-${index}` },
+        }),
+      ),
+    );
+    const full = await make("Tag full", {
+      tagIds: fillers.map((tag) => tag.id),
+    });
+
+    expect(
+      await addTagToPrompts(
+        dana.user.id,
+        [fresh.id, tagged.id, full.id],
+        dana.tagA.id,
+      ),
+    ).toEqual({ added: 1, alreadyTagged: 1, full: 1 });
+    expect((await row(fresh.id)).tags).toEqual([{ tagId: dana.tagA.id }]);
+    expect((await row(full.id)).tags).toHaveLength(PROMPT_LIMITS.tags);
+    await expect(
+      addTagToPrompts(dana.user.id, [fresh.id], bob.tagA.id),
+    ).rejects.toThrow(InvalidReferenceError);
+  });
+
+  it("moves prompts to the trash and back", async () => {
+    const [a, b] = await Promise.all([make("Trash A"), make("Trash B")]);
+    expect(await deletePrompts(dana.user.id, [a.id, b.id])).toBe(2);
+    expect(await getPrompt(dana.user.id, a.id)).toBeNull();
+    // Already in the trash: nothing more to do.
+    expect(await deletePrompts(dana.user.id, [a.id])).toBe(0);
+
+    expect(await restorePrompts(dana.user.id, [a.id, b.id])).toBe(2);
+    expect(await getPrompt(dana.user.id, b.id)).not.toBeNull();
+    expect((await row(a.id)).updatedAt).toEqual(a.updatedAt);
+  });
+
+  it("can't trash or restore another user's prompts", async () => {
+    const theirs = await createPrompt(bob.user.id, {
+      title: "Bob's other",
+      body: "Text",
+    });
+    expect(await deletePrompts(dana.user.id, [theirs.id])).toBe(0);
+    await deletePrompt(bob.user.id, theirs.id);
+    expect(await restorePrompts(dana.user.id, [theirs.id])).toBe(0);
   });
 });

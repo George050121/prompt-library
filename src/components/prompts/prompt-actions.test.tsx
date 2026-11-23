@@ -35,7 +35,13 @@ const prompt = {
   id: "p1",
   title: "Follow-up email",
   body: "Write a follow-up email to {{name}}.",
+  folder: { id: "emails", name: "Emails" },
 };
+
+const folders = [
+  { id: "work", path: "Work" },
+  { id: "emails", path: "Work / Emails" },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,7 +53,7 @@ describe("PromptActions", () => {
     const user = userEvent.setup();
     render(
       <>
-        <PromptActions prompt={prompt} />
+        <PromptActions prompt={prompt} folders={folders} />
         <Toaster />
       </>,
     );
@@ -56,22 +62,33 @@ describe("PromptActions", () => {
   }
 
   it("links Edit to the edit page", () => {
-    render(<PromptActions prompt={prompt} />);
+    render(<PromptActions prompt={prompt} folders={folders} />);
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
       "href",
       "/prompts/p1/edit",
     );
   });
 
-  it("links to the version history and marks Move as coming soon", async () => {
+  it("links to the version history", async () => {
     const { menu } = await openMenu();
 
     expect(
       within(menu).getByRole("menuitem", { name: "Version history" }),
     ).toHaveAttribute("href", "/prompts/p1/history");
-    const move = within(menu).getByRole("menuitem", { name: /Move to folder/ });
-    expect(move).toHaveAttribute("aria-disabled", "true");
-    expect(move).toHaveTextContent("Coming soon");
+  });
+
+  it("opens Move to folder with the prompt's current folder marked", async () => {
+    const { user, menu } = await openMenu();
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Move to folder…" }),
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Move “Follow-up email” to…",
+    });
+    expect(
+      within(dialog).getByRole("option", { name: /Work \/ Emails/ }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("duplicates the prompt", async () => {
