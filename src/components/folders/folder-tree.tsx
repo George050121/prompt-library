@@ -1,8 +1,12 @@
 "use client";
 
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Inbox,
@@ -23,7 +27,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 
+import { dragData, dropData, useDragState } from "@/components/dnd/drag-state";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,8 +44,12 @@ import {
   SidebarGroupLabel,
   useSidebar,
 } from "@/components/ui/sidebar";
-import type { FolderNode } from "@/lib/folder-tree";
-import { createFolderAction, renameFolderAction } from "@/lib/folders/actions";
+import { type FolderNode, treeIds, treeOptions } from "@/lib/folder-tree";
+import {
+  createFolderAction,
+  moveFolderAction,
+  renameFolderAction,
+} from "@/lib/folders/actions";
 import { saveOpenFolders } from "@/lib/folders/open-folders";
 import { FOLDER_LIMITS, type FolderDeleteOption } from "@/lib/folders/schemas";
 import { pluralize, shorten } from "@/lib/format";
@@ -48,8 +58,15 @@ import { cn } from "@/lib/utils";
 
 import { DeleteFolderDialog } from "./delete-folder-dialog";
 import { FolderNameInput } from "./folder-name-input";
+import { MoveFolderDialog } from "./move-folder-dialog";
 
 const OFFLINE = "Check your connection and try again.";
+
+// A row in the tree. While something is dragged over it, `data-drop` says where
+// it would land: a ring for into the folder, a line above or below for next
+// to it.
+const rowClass =
+  "flex min-h-8 items-center gap-0.5 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-[drop=inside]:bg-sidebar-accent data-[drop=inside]:ring-2 data-[drop=inside]:ring-sidebar-ring before:pointer-events-none before:absolute before:inset-x-1 before:hidden before:h-0.5 before:rounded-full before:bg-sidebar-ring data-[drop=after]:before:-bottom-px data-[drop=after]:before:block data-[drop=before]:before:-top-px data-[drop=before]:before:block";
 
 /** Left padding for a row in the tree, by depth (1 at the top level). */
 function folderIndent(depth: number) {
@@ -105,6 +122,16 @@ type TreeContextValue = {
   create: (parentId: string | null, name: string) => Promise<string | null>;
   rename: (id: string, name: string) => Promise<string | null>;
   startDelete: (folder: FolderNode) => void;
+  /** Opens "Move to…" for a folder. */
+  startMove: (folder: FolderNode, parentId: string | null) => void;
+  /** Opens a folder, for hovering over it while dragging. */
+  expand: (id: string) => void;
+  /** Moves a folder to a place among its parent's folders: Move up and down. */
+  reorder: (
+    folderId: string,
+    parentId: string | null,
+    position: number,
+  ) => void;
   closeMobileSidebar: () => void;
 };
 
@@ -186,6 +213,11 @@ export function FolderTree({
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<FolderNode | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [moving, setMoving] = useState<{
+    folder: FolderNode;
+    parentId: string | null;
+  } | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
 
   const openFolder = (id: string) =>
     setOpen((current) =>
@@ -231,6 +263,24 @@ export function FolderTree({
     startDelete: (folder) => {
       setDeleting(folder);
       setDeleteOpen(true);
+    },
+    startMove: (folder, parentId) => {
+      setMoving({ folder, parentId });
+      setMoveOpen(true);
+    },
+    expand: openFolder,
+    reorder: (folderId, parentId, position) => {
+      startTransition(async () => {
+        try {
+          const result = await moveFolderAction(folderId, {
+            parentId,
+            position,
+          });
+          if (!result.ok) toast.error(failureMessage(result, "move"));
+        } catch {
+          toast.error(`Couldn't move the folder. ${OFFLINE}`);
+        }
+      });
     },
     closeMobileSidebar: () => setOpenMobile(false),
   };
@@ -281,8 +331,16 @@ export function FolderTree({
           ) : (
             <nav aria-label="Folders">
               <ul className="flex flex-col gap-px">
-                {tree.map((node) => (
-                  <FolderItem key={node.id} node={node} depth={1} />
+                {tree.map((node, index) => (
+                  <FolderItem
+                    key={node.id}
+                    node={node}
+                    depth={1}
+                    index={index}
+                    siblings={tree.length}
+                    parentId={null}
+                    ancestorIds={[]}
+                  />
                 ))}
                 {creatingAtTop ? (
                   <NewFolderRow
@@ -304,6 +362,27 @@ export function FolderTree({
           )}
         </SidebarGroupContent>
       </SidebarGroup>
+
+      <MoveFolderDialog
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        folder={
+          moving
+            ? {
+                id: moving.folder.id,
+                name: moving.folder.name,
+                parentId: moving.parentId,
+              }
+            : null
+        }
+        folders={
+          moving
+            ? treeOptions(tree).filter(
+                (option) => !treeIds([moving.folder]).includes(option.id),
+              )
+            : []
+        }
+      />
 
       <DeleteFolderDialog
         folder={deleting}
@@ -328,11 +407,19 @@ function UnfiledItem({
   active: boolean;
   onClick: () => void;
 }) {
+  // Prompts dropped here leave their folders.
+  const { setNodeRef } = useDroppable({
+    id: "unfiled",
+    data: dropData({ kind: "unfiled" }),
+  });
+  const { hint } = useDragState();
   return (
     <li>
       <div
+        ref={setNodeRef}
         data-active={active || undefined}
-        className="flex min-h-8 items-center gap-0.5 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground"
+        data-drop={hint?.key === "unfiled" ? hint.position : undefined}
+        className={cn(rowClass, "relative")}
         style={folderIndent(1)}
       >
         <span className="size-5 shrink-0" aria-hidden />
@@ -359,7 +446,24 @@ function UnfiledItem({
   );
 }
 
-function FolderItem({ node, depth }: { node: FolderNode; depth: number }) {
+function FolderItem({
+  node,
+  depth,
+  index,
+  siblings,
+  parentId,
+  ancestorIds,
+}: {
+  node: FolderNode;
+  depth: number;
+  /** Its place among its parent's folders, from 0. */
+  index: number;
+  /** How many folders its parent has. */
+  siblings: number;
+  parentId: string | null;
+  /** Its parents, top level first. */
+  ancestorIds: string[];
+}) {
   const tree = useTree();
   const listId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -373,13 +477,61 @@ function FolderItem({ node, depth }: { node: FolderNode; depth: number }) {
   const active = tree.activeId === node.id;
   const Icon = expanded ? FolderOpen : Folder;
 
+  // The row is a drop target for prompts and folders, and can be dragged to
+  // reorder or nest it.
+  const drop = useDroppable({
+    id: `folder:${node.id}`,
+    data: dropData({
+      kind: "folder",
+      folderId: node.id,
+      name: node.name,
+      parentId,
+      index,
+      ancestorIds,
+    }),
+  });
+  const drag = useDraggable({
+    id: `drag-folder:${node.id}`,
+    data: dragData({
+      kind: "folder",
+      id: node.id,
+      name: node.name,
+      parentId,
+      index,
+    }),
+    disabled: renaming,
+  });
+  const { hint } = useDragState();
+  const dropHere = hint?.key === `folder:${node.id}` ? hint.position : null;
+
+  // Hovering over a closed folder while dragging opens it, so its subfolders
+  // can be reached.
+  const { expand } = tree;
+  useEffect(() => {
+    if (dropHere !== "inside" || expanded || node.children.length === 0) {
+      return;
+    }
+    const timer = setTimeout(() => expand(node.id), 700);
+    return () => clearTimeout(timer);
+  }, [dropHere, expanded, node.children.length, node.id, expand]);
+
   return (
     <li>
       {/* Renaming swaps the link for a text box, and keeps the rest of the
           row, so the menu that started it isn't removed while it's open. */}
       <div
+        ref={(element) => {
+          drop.setNodeRef(element);
+          drag.setNodeRef(element);
+        }}
+        {...drag.listeners}
         data-active={active || undefined}
-        className="group/folder flex min-h-8 items-center gap-0.5 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground"
+        data-drop={dropHere ?? undefined}
+        data-dragging={drag.isDragging || undefined}
+        className={cn(
+          rowClass,
+          "group/folder relative [-webkit-touch-callout:none] data-dragging:opacity-50",
+        )}
         style={folderIndent(depth)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -434,6 +586,9 @@ function FolderItem({ node, depth }: { node: FolderNode; depth: number }) {
         <FolderMenu
           node={node}
           depth={depth}
+          index={index}
+          siblings={siblings}
+          parentId={parentId}
           open={menuOpen}
           onOpenChange={setMenuOpen}
         />
@@ -441,8 +596,16 @@ function FolderItem({ node, depth }: { node: FolderNode; depth: number }) {
 
       {hasChildren ? (
         <ul id={listId} hidden={!expanded} className="flex flex-col gap-px">
-          {node.children.map((child) => (
-            <FolderItem key={child.id} node={child} depth={depth + 1} />
+          {node.children.map((child, childIndex) => (
+            <FolderItem
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              index={childIndex}
+              siblings={node.children.length}
+              parentId={node.id}
+              ancestorIds={[...ancestorIds, node.id]}
+            />
           ))}
           {creatingHere ? (
             <NewFolderRow
@@ -461,11 +624,17 @@ function FolderItem({ node, depth }: { node: FolderNode; depth: number }) {
 function FolderMenu({
   node,
   depth,
+  index,
+  siblings,
+  parentId,
   open,
   onOpenChange,
 }: {
   node: FolderNode;
   depth: number;
+  index: number;
+  siblings: number;
+  parentId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -517,6 +686,25 @@ function FolderMenu({
         >
           <Pencil />
           Rename
+        </DropdownMenuItem>
+        {/* The keyboard way to do what dragging does. */}
+        <DropdownMenuItem onClick={() => tree.startMove(node, parentId)}>
+          <FolderInput />
+          Move to…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={index === 0}
+          onClick={() => tree.reorder(node.id, parentId, index - 1)}
+        >
+          <ArrowUp />
+          Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={index === siblings - 1}
+          onClick={() => tree.reorder(node.id, parentId, index + 1)}
+        >
+          <ArrowDown />
+          Move down
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

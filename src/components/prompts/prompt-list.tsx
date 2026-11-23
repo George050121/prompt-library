@@ -4,6 +4,7 @@ import { Star } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { PromptFormOptions } from "@/lib/prompts/form-values";
 import type { PromptDTO } from "@/lib/prompts/service";
 import { toggleSelection } from "@/lib/selection";
@@ -22,7 +23,8 @@ const checkboxClass =
  * The library as compact rows. Each row links to the prompt, with a checkbox
  * before it and a copy button and "…" menu after it, laid over the row since
  * a link can't contain other controls. Checking rows (Shift-click checks a
- * range) brings up a bar of actions for them.
+ * range) brings up a bar of actions for them. Rows can be dragged onto a
+ * sidebar folder; dragging a checked row takes all the checked ones.
  */
 export function PromptList({
   prompts,
@@ -79,64 +81,80 @@ export function PromptList({
       <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {prompts.map((prompt, index) => {
           const isSelected = selected.has(prompt.id);
+          // Dragging a selected row takes the whole selection with it.
+          const dragged = isSelected ? chosen : [prompt];
           return (
             <li
               key={prompt.id}
               data-selected={isSelected || undefined}
-              className="group/row relative data-selected:bg-muted/50"
+              className="group/row data-selected:bg-muted/50"
             >
-              <Link
-                href={`/prompts/${prompt.id}`}
-                className="grid gap-2 py-3 pr-20 pl-12 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
+              <DraggablePrompt
+                id={prompt.id}
+                item={{
+                  kind: "prompts",
+                  ids: dragged.map((item) => item.id),
+                  title: prompt.title,
+                  folderIds: dragged.map((item) => item.folder?.id ?? null),
+                  onMoved: isSelected ? clear : undefined,
+                }}
+                className="relative"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate font-medium">{prompt.title}</span>
-                    {prompt.isFavorite ? (
-                      <span className="shrink-0" title="Favorite">
-                        <Star
-                          className="size-3.5 fill-amber-400 text-amber-400"
-                          aria-hidden
-                        />
-                        <span className="sr-only">Favorite</span>
+                <Link
+                  href={`/prompts/${prompt.id}`}
+                  className="grid gap-2 py-3 pr-20 pl-12 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">
+                        {prompt.title}
                       </span>
-                    ) : null}
+                      {prompt.isFavorite ? (
+                        <span className="shrink-0" title="Favorite">
+                          <Star
+                            className="size-3.5 fill-amber-400 text-amber-400"
+                            aria-hidden
+                          />
+                          <span className="sr-only">Favorite</span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="truncate text-sm text-muted-foreground">
+                      {firstLine(prompt.body)}
+                    </p>
                   </div>
-                  <p className="truncate text-sm text-muted-foreground">
-                    {firstLine(prompt.body)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:justify-end">
-                  <TagList tags={prompt.tags} max={2} />
-                  {prompt.category ? (
-                    <CategoryBadge category={prompt.category} />
-                  ) : null}
-                  {prompt.folder ? (
-                    <FolderLabel folder={prompt.folder} />
-                  ) : null}
-                  <UpdatedAt
-                    date={prompt.updatedAt}
-                    now={now}
-                    className="md:w-24 md:text-right"
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:justify-end">
+                    <TagList tags={prompt.tags} max={2} />
+                    {prompt.category ? (
+                      <CategoryBadge category={prompt.category} />
+                    ) : null}
+                    {prompt.folder ? (
+                      <FolderLabel folder={prompt.folder} />
+                    ) : null}
+                    <UpdatedAt
+                      date={prompt.updatedAt}
+                      now={now}
+                      className="md:w-24 md:text-right"
+                    />
+                  </div>
+                </Link>
+                {/* Clicks around the controls still reach the row's link. */}
+                <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center *:pointer-events-auto">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select “${prompt.title}”`}
+                    className={checkboxClass}
+                    checked={isSelected}
+                    readOnly
+                    // A click, not a change, so Shift can be read for a range.
+                    onClick={(event) => toggle(index, event.shiftKey)}
                   />
                 </div>
-              </Link>
-              {/* Clicks around the controls still reach the row's link. */}
-              <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center *:pointer-events-auto">
-                <input
-                  type="checkbox"
-                  aria-label={`Select “${prompt.title}”`}
-                  className={checkboxClass}
-                  checked={isSelected}
-                  readOnly
-                  // A click, not a change, so Shift can be read for a range.
-                  onClick={(event) => toggle(index, event.shiftKey)}
-                />
-              </div>
-              <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-0.5 *:pointer-events-auto">
-                <CopyButton prompt={prompt} iconOnly />
-                <PromptItemMenu prompt={prompt} folders={options.folders} />
-              </div>
+                <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-0.5 *:pointer-events-auto">
+                  <CopyButton prompt={prompt} iconOnly />
+                  <PromptItemMenu prompt={prompt} folders={options.folders} />
+                </div>
+              </DraggablePrompt>
             </li>
           );
         })}

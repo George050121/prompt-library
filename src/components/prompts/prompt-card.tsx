@@ -1,6 +1,7 @@
 import { Star } from "lucide-react";
 import Link from "next/link";
 
+import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { FolderOption } from "@/lib/folder-tree";
 import { excerpt } from "@/lib/format";
 import type { PromptDTO } from "@/lib/prompts/service";
@@ -10,9 +11,10 @@ import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 /**
- * One prompt in the library grid. The whole card links to the prompt, and a
- * copy button and "…" menu sit in its top corner. They're laid over the card
- * rather than inside the link, since a link can't contain buttons.
+ * One prompt in the library grid. The whole card links to the prompt and can
+ * be dragged onto a sidebar folder, and a copy button and "…" menu sit in its
+ * top corner. They're laid over the card rather than inside the link, since a
+ * link can't contain buttons.
  */
 export function PromptCard({
   prompt,
@@ -25,7 +27,16 @@ export function PromptCard({
   folders: FolderOption[];
 }) {
   return (
-    <div className="group/card relative h-full">
+    <DraggablePrompt
+      id={prompt.id}
+      item={{
+        kind: "prompts",
+        ids: [prompt.id],
+        title: prompt.title,
+        folderIds: [prompt.folder?.id ?? null],
+      }}
+      className="group/card relative h-full"
+    >
       <Link
         href={`/prompts/${prompt.id}`}
         className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors outline-none group-hover/card:border-foreground/20 group-hover/card:bg-muted/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -65,6 +76,6 @@ export function PromptCard({
         <CopyButton prompt={prompt} iconOnly />
         <PromptItemMenu prompt={prompt} folders={folders} />
       </div>
-    </div>
+    </DraggablePrompt>
   );
 }

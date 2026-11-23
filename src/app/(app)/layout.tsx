@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { TopBar } from "@/components/app-shell/top-bar";
+import { LibraryDnd } from "@/components/dnd/library-dnd";
 import {
   SidebarFolders,
   SidebarFoldersSkeleton,
@@ -17,18 +18,22 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 // Suspense boundary.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <SidebarProvider>
-      <AppSidebar
-        folders={
-          <Suspense fallback={<SidebarFoldersSkeleton />}>
-            <SidebarFolders />
-          </Suspense>
-        }
-      />
-      <SidebarInset>
-        <TopBar />
-        <div className="flex flex-1 flex-col">{children}</div>
-      </SidebarInset>
-    </SidebarProvider>
+    // Prompts in the page can be dragged onto folders in the sidebar, so drag
+    // and drop covers the whole shell.
+    <LibraryDnd>
+      <SidebarProvider>
+        <AppSidebar
+          folders={
+            <Suspense fallback={<SidebarFoldersSkeleton />}>
+              <SidebarFolders />
+            </Suspense>
+          }
+        />
+        <SidebarInset>
+          <TopBar />
+          <div className="flex flex-1 flex-col">{children}</div>
+        </SidebarInset>
+      </SidebarProvider>
+    </LibraryDnd>
   );
 }
