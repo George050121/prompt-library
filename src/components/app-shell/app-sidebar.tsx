@@ -3,6 +3,7 @@
 import { BookOpen, Library, Plus, Star } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 
 import {
   Sidebar,
@@ -32,12 +33,39 @@ const organizeSections = [
   { title: "Tags", empty: "No tags yet", addLabel: "New tag" },
 ];
 
-export function AppSidebar() {
-  const pathname = usePathname();
-  // On phones the sidebar is a sheet over the page. Close it after following a link,
-  // otherwise it stays open on top of the page you just opened. No effect on desktop.
+// On phones the sidebar is a sheet over the page. Close it after following a link,
+// otherwise it stays open on top of the page you just opened. No effect on desktop.
+function useCloseMobileSidebar() {
   const { setOpenMobile } = useSidebar();
-  const closeMobileSidebar = () => setOpenMobile(false);
+  return () => setOpenMobile(false);
+}
+
+function LibraryLinks({ pathname }: { pathname: string | null }) {
+  const closeMobileSidebar = useCloseMobileSidebar();
+  return libraryLinks.map((link) => (
+    <SidebarMenuItem key={link.href}>
+      <SidebarMenuButton
+        render={<Link href={link.href} />}
+        isActive={pathname === link.href}
+        tooltip={link.title}
+        onClick={closeMobileSidebar}
+      >
+        <link.icon />
+        <span>{link.title}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  ));
+}
+
+// The current path is only known at request time on dynamic routes such as
+// /prompts/[id]. Under Cache Components, reading it outside <Suspense> blocks
+// prerendering, so only the highlight streams in; the links themselves are static.
+function ActiveLibraryLinks() {
+  return <LibraryLinks pathname={usePathname()} />;
+}
+
+export function AppSidebar() {
+  const closeMobileSidebar = useCloseMobileSidebar();
 
   return (
     <Sidebar collapsible="icon">
@@ -64,19 +92,9 @@ export function AppSidebar() {
           <SidebarGroupLabel>Library</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {libraryLinks.map((link) => (
-                <SidebarMenuItem key={link.href}>
-                  <SidebarMenuButton
-                    render={<Link href={link.href} />}
-                    isActive={pathname === link.href}
-                    tooltip={link.title}
-                    onClick={closeMobileSidebar}
-                  >
-                    <link.icon />
-                    <span>{link.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              <Suspense fallback={<LibraryLinks pathname={null} />}>
+                <ActiveLibraryLinks />
+              </Suspense>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

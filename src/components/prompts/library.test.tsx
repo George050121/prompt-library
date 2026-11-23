@@ -1,0 +1,182 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import type { PromptDTO } from "@/lib/prompts/service";
+
+import { Pagination, ViewToggle } from "./library-controls";
+import { PromptCard } from "./prompt-card";
+import { PromptList } from "./prompt-list";
+
+const now = new Date("2026-11-22T12:00:00Z");
+const DAY = 24 * 60 * 60 * 1000;
+
+function makePrompt(overrides: Partial<PromptDTO> = {}): PromptDTO {
+  return {
+    id: "p1",
+    title: "Follow-up email after a meeting",
+    body: "You are writing a follow-up email.\n\nRecipient: {{name}}\nTopic: {{topic}}",
+    description: null,
+    folder: { id: "f1", name: "Emails" },
+    category: { id: "c1", name: "Writing", color: "blue" },
+    tags: [
+      { id: "t1", name: "email" },
+      { id: "t2", name: "meeting" },
+      { id: "t3", name: "summary" },
+      { id: "t4", name: "tone" },
+    ],
+    isFavorite: true,
+    usageCount: 14,
+    lastUsedAt: null,
+    versionCount: 2,
+    createdAt: new Date(now.getTime() - 10 * DAY),
+    updatedAt: new Date(now.getTime() - 3 * DAY),
+    ...overrides,
+  };
+}
+
+describe("PromptCard", () => {
+  it("shows the title, the start of the prompt and its details, and links to it", () => {
+    render(<PromptCard prompt={makePrompt()} now={now} />);
+
+    const link = screen.getByRole("link");
+    expect(link).toHaveAttribute("href", "/prompts/p1");
+    expect(
+      within(link).getByRole("heading", {
+        name: "Follow-up email after a meeting",
+      }),
+    ).toBeInTheDocument();
+    expect(link).toHaveTextContent("You are writing a follow-up email.");
+    expect(link).toHaveTextContent("Writing");
+    expect(link).toHaveTextContent("Emails");
+    expect(screen.getByText("3 days ago")).toHaveAttribute(
+      "dateTime",
+      "2026-11-19T12:00:00.000Z",
+    );
+    expect(screen.getByText("Favorite")).toBeInTheDocument();
+  });
+
+  it("shows three tags and a count for the rest", () => {
+    render(<PromptCard prompt={makePrompt()} now={now} />);
+
+    const tags = screen.getByRole("list", { name: "Tags" });
+    expect(
+      within(tags)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["#email", "#meeting", "#summary", "+1"]);
+  });
+
+  it("leaves out what a prompt doesn't have", () => {
+    render(
+      <PromptCard
+        prompt={makePrompt({
+          folder: null,
+          category: null,
+          tags: [],
+          isFavorite: false,
+        })}
+        now={now}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("list", { name: "Tags" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Writing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Emails")).not.toBeInTheDocument();
+    expect(screen.queryByText("Favorite")).not.toBeInTheDocument();
+  });
+});
+
+describe("PromptList", () => {
+  it("renders one linked row per prompt, with the first line of each prompt", () => {
+    render(
+      <PromptList
+        prompts={[
+          makePrompt(),
+          makePrompt({
+            id: "p2",
+            title: "Debug an error",
+            body: "I'm getting this error:\n{{error}}",
+          }),
+        ]}
+        now={now}
+      />,
+    );
+
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/prompts/p1",
+      "/prompts/p2",
+    ]);
+    expect(links[1]).toHaveTextContent("Debug an error");
+    expect(links[1]).toHaveTextContent("I'm getting this error:");
+    expect(links[1]).not.toHaveTextContent("{{error}}");
+  });
+});
+
+describe("ViewToggle", () => {
+  it("marks the current view and keeps the page when switching", () => {
+    render(<ViewToggle params={{ view: "grid", page: 2 }} />);
+
+    expect(screen.getByRole("link", { name: "Grid" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByRole("link", { name: "List" })).toHaveAttribute(
+      "href",
+      "/?view=list&page=2",
+    );
+  });
+});
+
+describe("Pagination", () => {
+  it("is hidden when everything fits on one page", () => {
+    const { container } = render(
+      <Pagination
+        params={{ view: "grid", page: 1 }}
+        total={21}
+        pageSize={24}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("links to the previous and next pages, keeping the view", () => {
+    render(
+      <Pagination
+        params={{ view: "list", page: 2 }}
+        total={60}
+        pageSize={24}
+      />,
+    );
+
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute(
+      "href",
+      "/?view=list",
+    );
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      "/?view=list&page=3",
+    );
+  });
+
+  it("disables Next on the last page", () => {
+    render(
+      <Pagination
+        params={{ view: "grid", page: 3 }}
+        total={60}
+        pageSize={24}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("link", { name: "Next" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Next").closest("[aria-disabled]")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+});
