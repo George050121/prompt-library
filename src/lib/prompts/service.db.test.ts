@@ -9,6 +9,7 @@ import {
   createPrompt,
   deletePrompt,
   getPrompt,
+  getPromptFormOptions,
   InvalidReferenceError,
   listPrompts,
   PromptNotFoundError,
@@ -340,5 +341,34 @@ describe("listPrompts", () => {
     expect(titles(await list(carol.user.id, { favoritesOnly: true }))).toEqual([
       "Apple",
     ]);
+  });
+});
+
+describe("getPromptFormOptions", () => {
+  it("lists only the owner's folders, categories and tags, with folder paths", async () => {
+    const child = await prisma.folder.create({
+      data: {
+        ownerId: alice.user.id,
+        name: "Emails",
+        parentId: alice.folder.id,
+      },
+    });
+
+    const options = await getPromptFormOptions(alice.user.id);
+
+    expect(options.folders).toEqual([
+      { id: alice.folder.id, path: "Work" },
+      { id: child.id, path: "Work / Emails" },
+    ]);
+    expect(options.categories).toEqual([
+      { id: alice.category.id, name: "Writing", color: "blue" },
+    ]);
+    expect(options.tags.map((tag) => tag.id)).toEqual([
+      alice.tagA.id,
+      alice.tagB.id,
+    ]);
+
+    const bobsOptions = await getPromptFormOptions(bob.user.id);
+    expect(bobsOptions.folders).toEqual([{ id: bob.folder.id, path: "Work" }]);
   });
 });

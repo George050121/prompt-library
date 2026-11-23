@@ -1,5 +1,6 @@
 import { Library, Plus } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -8,7 +9,7 @@ import { Pagination, ViewToggle } from "@/components/prompts/library-controls";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptCard } from "@/components/prompts/prompt-card";
 import { PromptList } from "@/components/prompts/prompt-list";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { pluralize } from "@/lib/format";
 import { libraryHref, parseLibraryParams } from "@/lib/library-params";
 import { listMyPrompts } from "@/lib/prompts/queries";
@@ -46,11 +47,10 @@ async function PromptLibrary({
         title="Your library is empty"
         description="Save the prompts you use again and again, and they'll show up here."
       >
-        {/* Creating prompts arrives in PRO-11. */}
-        <Button disabled title="Coming soon">
+        <Link href="/prompts/new" className={buttonVariants()}>
           <Plus data-icon="inline-start" aria-hidden />
           Create your first prompt
-        </Button>
+        </Link>
       </EmptyState>
     );
   }

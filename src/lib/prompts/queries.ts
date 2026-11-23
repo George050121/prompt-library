@@ -24,3 +24,9 @@ export async function listMyPrompts(input: ListPromptsInput = {}) {
   const params = parsed.success ? parsed.data : listPromptsSchema.parse({});
   return service.listPrompts(ownerId, params);
 }
+
+/** The signed-in user's folders, categories and tags, for the prompt form. */
+export async function getMyPromptFormOptions() {
+  const { id: ownerId } = await requireUser();
+  return service.getPromptFormOptions(ownerId);
+}

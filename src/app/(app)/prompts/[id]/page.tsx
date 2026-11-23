@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Pencil } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,6 +10,7 @@ import {
   TagList,
   UpdatedAt,
 } from "@/components/prompts/prompt-meta";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pluralize } from "@/lib/format";
 import { getMyPrompt } from "@/lib/prompts/queries";
@@ -17,7 +18,7 @@ import { getMyPrompt } from "@/lib/prompts/queries";
 export const metadata: Metadata = { title: "Prompt" };
 
 // A minimal prompt page so library cards open somewhere. The full page, with
-// copy, edit, duplicate, move and version history, comes in PRO-12.
+// copy, duplicate, move and version history, comes in PRO-12.
 export default function PromptPage({ params }: PageProps<"/prompts/[id]">) {
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
@@ -46,9 +47,18 @@ async function PromptDetails({
   return (
     <article className="max-w-3xl space-y-6">
       <header className="space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {prompt.title}
-        </h1>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
+            {prompt.title}
+          </h1>
+          <Link
+            href={`/prompts/${prompt.id}/edit`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <Pencil data-icon="inline-start" aria-hidden />
+            Edit
+          </Link>
+        </div>
         {prompt.description ? (
           <p className="text-muted-foreground">{prompt.description}</p>
         ) : null}
@@ -70,7 +80,7 @@ async function PromptDetails({
       </pre>
 
       <p className="text-sm text-muted-foreground">
-        Copying, editing and version history are coming soon.
+        Copying and version history are coming soon.
       </p>
     </article>
   );
