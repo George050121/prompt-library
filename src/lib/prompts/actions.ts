@@ -94,6 +94,23 @@ export async function deletePromptAction(
   }
 }
 
+/**
+ * Counts a copy of the prompt. The browser copies the text first and then
+ * calls this, so a failure here doesn't undo the copy.
+ */
+export async function recordPromptCopyAction(
+  id: string,
+): Promise<ActionResult<null>> {
+  const { id: ownerId } = await requireUser();
+  try {
+    await service.recordPromptUse(ownerId, id);
+    refresh();
+    return { ok: true, data: null };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 // The two actions below end by opening another page. On success they redirect
 // instead of returning, so the destination arrives in the same response. On the
 // client the call then rejects with Next.js's redirect signal: a catch block must

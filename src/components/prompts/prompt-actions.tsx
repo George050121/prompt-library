@@ -100,7 +100,7 @@ export function PromptActions({
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap gap-2">
-        <CopyButton text={prompt.body} />
+        <CopyButton prompt={prompt} />
         <Link
           href={`/prompts/${prompt.id}/edit`}
           className={buttonVariants({ variant: "outline" })}

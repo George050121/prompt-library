@@ -1,11 +1,24 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { recordPromptCopyAction } from "@/lib/prompts/actions";
 import type { PromptDTO } from "@/lib/prompts/service";
 
 import { Pagination, ViewToggle } from "./library-controls";
 import { PromptCard } from "./prompt-card";
 import { PromptList } from "./prompt-list";
+
+vi.mock("@/lib/prompts/actions", () => ({
+  recordPromptCopyAction: vi.fn(),
+}));
+
+const recordCopyAction = vi.mocked(recordPromptCopyAction);
+
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const now = new Date("2026-11-22T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -53,6 +66,24 @@ describe("PromptCard", () => {
       "2026-11-19T12:00:00.000Z",
     );
     expect(screen.getByText("Favorite")).toBeInTheDocument();
+  });
+
+  it("copies the prompt from its button, outside the card's link", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    recordCopyAction.mockResolvedValue({ ok: true, data: null });
+    const prompt = makePrompt();
+    render(<PromptCard prompt={prompt} now={now} />);
+
+    const copy = screen.getByRole("button", {
+      name: "Copy “Follow-up email after a meeting”",
+    });
+    expect(screen.getByRole("link")).not.toContainElement(copy);
+    await user.click(copy);
+
+    expect(writeText).toHaveBeenCalledWith(prompt.body);
+    expect(recordCopyAction).toHaveBeenCalledWith("p1");
   });
 
   it("shows three tags and a count for the rest", () => {
@@ -112,6 +143,14 @@ describe("PromptList", () => {
     expect(links[1]).toHaveTextContent("Debug an error");
     expect(links[1]).toHaveTextContent("I'm getting this error:");
     expect(links[1]).not.toHaveTextContent("{{error}}");
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Copy/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual([
+      "Copy “Follow-up email after a meeting”",
+      "Copy “Debug an error”",
+    ]);
   });
 });
 

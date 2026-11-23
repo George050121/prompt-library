@@ -3,11 +3,15 @@ import Link from "next/link";
 
 import type { PromptDTO } from "@/lib/prompts/service";
 
+import { CopyButton } from "./copy-button";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
-/** The library as compact rows. Each row links to the prompt. */
+/**
+ * The library as compact rows. Each row links to the prompt and ends with a
+ * copy button, laid over the row since a link can't contain a button.
+ */
 export function PromptList({
   prompts,
   now,
@@ -18,10 +22,10 @@ export function PromptList({
   return (
     <ul className="divide-y overflow-hidden rounded-xl border bg-card">
       {prompts.map((prompt) => (
-        <li key={prompt.id}>
+        <li key={prompt.id} className="group/row relative">
           <Link
             href={`/prompts/${prompt.id}`}
-            className="grid gap-2 px-4 py-3 transition-colors outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
+            className="grid gap-2 py-3 pr-12 pl-4 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -53,6 +57,10 @@ export function PromptList({
               />
             </div>
           </Link>
+          {/* Clicks around the button still reach the row's link. */}
+          <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center *:pointer-events-auto">
+            <CopyButton prompt={prompt} iconOnly />
+          </div>
         </li>
       ))}
     </ul>

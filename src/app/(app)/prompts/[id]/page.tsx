@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FolderCrumb } from "@/lib/folder-tree";
-import { formatDateTime, pluralize } from "@/lib/format";
+import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getMyPromptDetails } from "@/lib/prompts/queries";
 
 export const metadata: Metadata = { title: "Prompt" };
@@ -113,6 +113,23 @@ async function PromptDetails({
               <dt className="text-muted-foreground">Updated</dt>
               <dd>
                 <UpdatedAt date={prompt.updatedAt} now={now} />
+              </dd>
+              <dt className="text-muted-foreground">Copied</dt>
+              <dd>
+                {prompt.usageCount > 0
+                  ? pluralize(prompt.usageCount, "time")
+                  : "Not yet"}
+                {prompt.lastUsedAt ? (
+                  <span className="block text-xs text-muted-foreground">
+                    Last{" "}
+                    <time
+                      dateTime={prompt.lastUsedAt.toISOString()}
+                      title={formatDateTime(prompt.lastUsedAt)}
+                    >
+                      {formatRelativeTime(prompt.lastUsedAt, now)}
+                    </time>
+                  </span>
+                ) : null}
               </dd>
               <dt className="text-muted-foreground">History</dt>
               <dd>
