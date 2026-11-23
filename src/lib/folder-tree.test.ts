@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { folderOptions, folderTrail } from "./folder-tree";
+import {
+  availableName,
+  buildFolderTree,
+  descendantIds,
+  folderDepth,
+  folderOptions,
+  folderTrail,
+  sameFolderName,
+  subtreeHeight,
+} from "./folder-tree";
 
 const folder = (
   id: string,
@@ -60,5 +69,141 @@ describe("folderTrail", () => {
   it("stops on a loop instead of running forever", () => {
     const loop = [folder("a", "A", "b"), folder("b", "B", "a")];
     expect(folderTrail(loop, "a").length).toBeLessThanOrEqual(21);
+  });
+});
+
+describe("buildFolderTree", () => {
+  const counted = (row: ReturnType<typeof folder>, promptCount = 0) => ({
+    ...row,
+    promptCount,
+  });
+
+  it("nests folders under their parents, in order, with prompt counts", () => {
+    expect(
+      buildFolderTree([
+        counted(folder("emails", "Emails", "work", 1), 3),
+        counted(folder("personal", "Personal", null, 1)),
+        counted(folder("work", "Work", null, 0), 2),
+        counted(folder("drafts", "Drafts", "work", 0), 1),
+      ]),
+    ).toEqual([
+      {
+        id: "work",
+        name: "Work",
+        parentId: null,
+        promptCount: 2,
+        children: [
+          {
+            id: "drafts",
+            name: "Drafts",
+            parentId: "work",
+            promptCount: 1,
+            children: [],
+          },
+          {
+            id: "emails",
+            name: "Emails",
+            parentId: "work",
+            promptCount: 3,
+            children: [],
+          },
+        ],
+      },
+      {
+        id: "personal",
+        name: "Personal",
+        parentId: null,
+        promptCount: 0,
+        children: [],
+      },
+    ]);
+  });
+
+  it("sorts siblings with the same sort order by name", () => {
+    const tree = buildFolderTree([
+      counted(folder("b", "Beta")),
+      counted(folder("a", "Alpha")),
+    ]);
+    expect(tree.map((node) => node.name)).toEqual(["Alpha", "Beta"]);
+  });
+
+  it("puts a folder whose parent is missing at the top level", () => {
+    expect(
+      buildFolderTree([counted(folder("orphan", "Orphan", "gone"))]),
+    ).toEqual([
+      {
+        id: "orphan",
+        name: "Orphan",
+        parentId: null,
+        promptCount: 0,
+        children: [],
+      },
+    ]);
+  });
+
+  it("is empty when there are no folders", () => {
+    expect(buildFolderTree([])).toEqual([]);
+  });
+});
+
+describe("nesting helpers", () => {
+  const folders = [
+    folder("work", "Work"),
+    folder("meetings", "Meetings", "work"),
+    folder("weekly", "Weekly", "meetings"),
+    folder("emails", "Emails", "work"),
+    folder("personal", "Personal"),
+  ];
+
+  it("lists every folder inside a folder, parents first", () => {
+    expect(descendantIds(folders, "work")).toEqual([
+      "meetings",
+      "emails",
+      "weekly",
+    ]);
+    expect(descendantIds(folders, "meetings")).toEqual(["weekly"]);
+    expect(descendantIds(folders, "personal")).toEqual([]);
+  });
+
+  it("counts how deep a folder sits", () => {
+    expect(folderDepth(folders, "work")).toBe(1);
+    expect(folderDepth(folders, "meetings")).toBe(2);
+    expect(folderDepth(folders, "weekly")).toBe(3);
+    expect(folderDepth(folders, "gone")).toBe(0);
+  });
+
+  it("counts how many levels a folder and its subfolders take up", () => {
+    expect(subtreeHeight(folders, "work")).toBe(3);
+    expect(subtreeHeight(folders, "meetings")).toBe(2);
+    expect(subtreeHeight(folders, "weekly")).toBe(1);
+  });
+
+  it("stops on a loop instead of running forever", () => {
+    const loop = [folder("a", "A", "b"), folder("b", "B", "a")];
+    expect(descendantIds(loop, "a")).toEqual(["b"]);
+    expect(folderDepth(loop, "a")).toBeLessThanOrEqual(21);
+    expect(subtreeHeight(loop, "a")).toBeLessThanOrEqual(21);
+  });
+});
+
+describe("folder names", () => {
+  it("treats names that differ only in case as the same", () => {
+    expect(sameFolderName("Work", "work")).toBe(true);
+    expect(sameFolderName("Work", "Works")).toBe(false);
+  });
+
+  it("adds the first free number to a name that's taken", () => {
+    expect(availableName("Emails", ["Drafts"], 100)).toBe("Emails");
+    expect(availableName("Emails", ["emails"], 100)).toBe("Emails (2)");
+    expect(availableName("Emails", ["Emails", "Emails (2)"], 100)).toBe(
+      "Emails (3)",
+    );
+  });
+
+  it("shortens a long name to fit the number", () => {
+    const name = "x".repeat(100);
+    const result = availableName(name, [name], 100);
+    expect(result).toBe(`${"x".repeat(96)} (2)`);
+    expect(result).toHaveLength(100);
   });
 });
