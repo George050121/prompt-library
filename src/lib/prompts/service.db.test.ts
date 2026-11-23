@@ -16,6 +16,7 @@ import {
   InvalidReferenceError,
   listPrompts,
   PromptNotFoundError,
+  recordPromptUse,
   updatePrompt,
 } from "./service";
 
@@ -460,6 +461,44 @@ describe("duplicatePrompt", () => {
     await expect(duplicatePrompt(bob.user.id, original.id)).rejects.toThrow(
       PromptNotFoundError,
     );
+  });
+});
+
+describe("recordPromptUse", () => {
+  it("counts each copy and when it happened, without changing updatedAt", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Standup notes",
+      body: "Summarize what I did yesterday.",
+    });
+    expect(prompt).toMatchObject({ usageCount: 0, lastUsedAt: null });
+
+    await recordPromptUse(alice.user.id, prompt.id);
+    await recordPromptUse(alice.user.id, prompt.id);
+
+    const used = await getPrompt(alice.user.id, prompt.id);
+    expect(used?.usageCount).toBe(2);
+    // Within a few seconds of now: a time zone mix-up would be hours off.
+    expect(
+      Math.abs((used?.lastUsedAt?.getTime() ?? 0) - Date.now()),
+    ).toBeLessThan(5000);
+    expect(used?.updatedAt).toEqual(prompt.updatedAt);
+  });
+
+  it("won't count someone else's prompt or one in the trash", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Private",
+      body: "Hello",
+    });
+    await expect(recordPromptUse(bob.user.id, prompt.id)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+
+    await deletePrompt(alice.user.id, prompt.id);
+    await expect(recordPromptUse(alice.user.id, prompt.id)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+    const row = await prisma.prompt.findUnique({ where: { id: prompt.id } });
+    expect(row?.usageCount).toBe(0);
   });
 });
 

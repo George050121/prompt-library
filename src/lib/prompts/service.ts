@@ -298,6 +298,27 @@ export async function deletePrompt(ownerId: string, id: string): Promise<void> {
   if (count === 0) throw new PromptNotFoundError();
 }
 
+/**
+ * Counts a copy of a prompt: one more use, and the time of it. Copying isn't
+ * editing, so this leaves updatedAt alone and the prompt keeps its place in
+ * the "Last updated" sort. That's why it's raw SQL: Prisma sets an @updatedAt
+ * field on every update.
+ */
+export async function recordPromptUse(
+  ownerId: string,
+  id: string,
+): Promise<void> {
+  // The columns have no time zone and Prisma keeps them in UTC, so the
+  // timestamp is taken in UTC whatever the database's own time zone is.
+  const count = await prisma.$executeRaw`
+    UPDATE "Prompt"
+    SET "usageCount" = "usageCount" + 1,
+        "lastUsedAt" = now() AT TIME ZONE 'UTC'
+    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+  `;
+  if (count === 0) throw new PromptNotFoundError();
+}
+
 const orderBy: Record<PromptSort, Prisma.PromptOrderByWithRelationInput[]> = {
   updated: [{ updatedAt: "desc" }, { id: "desc" }],
   created: [{ createdAt: "desc" }, { id: "desc" }],
