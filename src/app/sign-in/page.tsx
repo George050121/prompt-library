@@ -4,25 +4,12 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { Button } from "@/components/ui/button";
+import { safeCallbackURL } from "@/lib/redirects";
 import { getCurrentUser } from "@/lib/session";
 
 import { SignInButton } from "./sign-in-button";
 
 export const metadata: Metadata = { title: "Sign in" };
-
-// Only allow redirects to paths on this site, so `?callbackURL=` can't send people elsewhere.
-function safeCallbackURL(value: string | string[] | undefined) {
-  const url = Array.isArray(value) ? value[0] : value;
-  if (
-    !url ||
-    !url.startsWith("/") ||
-    url.startsWith("//") ||
-    url.startsWith("/\\")
-  ) {
-    return "/";
-  }
-  return url;
-}
 
 export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
