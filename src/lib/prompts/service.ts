@@ -267,7 +267,10 @@ export async function listPrompts(
     ...(params.favoritesOnly && { isFavorite: true }),
   };
 
-  const [rows, total] = await prisma.$transaction([
+  // Two independent queries rather than a batched $transaction: with the pg
+  // adapter a batch sends both over one connection at once, which pg warns about.
+  // A count that's a moment out of step with the page is fine here.
+  const [rows, total] = await Promise.all([
     prisma.prompt.findMany({
       where,
       orderBy: orderBy[params.sort],

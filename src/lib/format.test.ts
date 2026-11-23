@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import { excerpt, formatRelativeTime, pluralize } from "./format";
+
+const now = new Date("2026-11-22T12:00:00Z");
+const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000);
+const MIN = 60;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+describe("formatRelativeTime", () => {
+  it.each([
+    [10, "just now"],
+    [5 * MIN, "5 minutes ago"],
+    [2 * HOUR, "2 hours ago"],
+    [DAY, "yesterday"],
+    [3 * DAY, "3 days ago"],
+    [14 * DAY, "2 weeks ago"],
+    [45 * DAY, "2 months ago"],
+    [400 * DAY, "last year"],
+  ])("%i seconds ago reads %s", (seconds, expected) => {
+    expect(formatRelativeTime(ago(seconds), now)).toBe(expected);
+  });
+});
+
+describe("excerpt", () => {
+  it("returns short text unchanged, trimmed", () => {
+    expect(excerpt("  Hello {{name}}\nSecond line  ")).toBe(
+      "Hello {{name}}\nSecond line",
+    );
+  });
+
+  it("collapses blank lines so the preview shows more text", () => {
+    expect(excerpt("Plan my week.\n\n  \nMy goals: {{goals}}")).toBe(
+      "Plan my week.\nMy goals: {{goals}}",
+    );
+  });
+
+  it("cuts long text at a word boundary and adds an ellipsis", () => {
+    const text = "word ".repeat(100);
+    const result = excerpt(text, 50);
+    expect(result.length).toBeLessThanOrEqual(51);
+    expect(result.endsWith("word…")).toBe(true);
+  });
+
+  it("cuts mid-word when there's no space near the end", () => {
+    expect(excerpt("x".repeat(100), 10)).toBe(`${"x".repeat(10)}…`);
+  });
+});
+
+describe("pluralize", () => {
+  it("picks the singular or plural form", () => {
+    expect(pluralize(1, "prompt")).toBe("1 prompt");
+    expect(pluralize(21, "prompt")).toBe("21 prompts");
+    expect(pluralize(1200, "prompt")).toBe("1,200 prompts");
+  });
+});

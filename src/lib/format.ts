@@ -1,0 +1,58 @@
+// Small display helpers shared by server and client components.
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 24 * 60 * 60],
+  ["month", 30 * 24 * 60 * 60],
+  ["week", 7 * 24 * 60 * 60],
+  ["day", 24 * 60 * 60],
+  ["hour", 60 * 60],
+  ["minute", 60],
+];
+
+/** "just now", "5 minutes ago", "yesterday", "3 weeks ago", "last year"… */
+export function formatRelativeTime(date: Date, now: Date = new Date()): string {
+  const seconds = Math.round((date.getTime() - now.getTime()) / 1000);
+  if (Math.abs(seconds) < 45) return "just now";
+  // Round the size, then apply the sign: Math.round(-1.5) is -1, which would make
+  // past dates round differently from future ones.
+  const rounded = (size: number) =>
+    Math.sign(seconds) * Math.round(Math.abs(seconds) / size);
+  for (const [unit, size] of UNITS) {
+    if (Math.abs(seconds) >= size) return relative.format(rounded(size), unit);
+  }
+  return relative.format(rounded(60), "minute");
+}
+
+const absolute = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/** "Nov 22, 2026, 3:04 PM", for tooltips next to relative times. */
+export function formatDateTime(date: Date): string {
+  return absolute.format(date);
+}
+
+/**
+ * The start of a prompt for previews. Keeps line breaks (cards clamp to a few
+ * lines with CSS) but collapses blank lines so they don't use up the preview,
+ * and cuts long text at a word boundary.
+ */
+export function excerpt(text: string, maxLength = 280): string {
+  const trimmed = text.trim().replace(/\n\s*\n/g, "\n");
+  if (trimmed.length <= maxLength) return trimmed;
+  const cut = trimmed.slice(0, maxLength);
+  const lastSpace = cut.search(/\s\S*$/);
+  return `${(lastSpace > maxLength * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/** "1 prompt", "21 prompts". */
+export function pluralize(
+  count: number,
+  singular: string,
+  plural = `${singular}s`,
+): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
+}
