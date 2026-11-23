@@ -1,0 +1,26 @@
+import "server-only";
+
+import { requireUser } from "@/lib/session";
+
+import { type ListPromptsInput, listPromptsSchema } from "./schemas";
+import * as service from "./service";
+
+// Reads for the signed-in user, for Server Components. They read the session,
+// so under Cache Components the calling component must sit inside <Suspense>.
+
+/** The signed-in user's prompt, or null if it doesn't exist or isn't theirs. */
+export async function getMyPrompt(id: string) {
+  const { id: ownerId } = await requireUser();
+  return service.getPrompt(ownerId, id);
+}
+
+/**
+ * A page of the signed-in user's prompts. Accepts raw values (for example from
+ * URL search params) and validates them; invalid values fall back to defaults.
+ */
+export async function listMyPrompts(input: ListPromptsInput = {}) {
+  const { id: ownerId } = await requireUser();
+  const parsed = listPromptsSchema.safeParse(input);
+  const params = parsed.success ? parsed.data : listPromptsSchema.parse({});
+  return service.listPrompts(ownerId, params);
+}

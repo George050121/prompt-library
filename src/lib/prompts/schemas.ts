@@ -1,0 +1,95 @@
+import { z } from "zod";
+
+// Validation for prompt input. Shared by the server actions and, later, the
+// prompt form (PRO-11), so both show the same messages.
+
+export const PROMPT_LIMITS = {
+  title: 200,
+  body: 50_000,
+  description: 1_000,
+  note: 300,
+  tags: 20,
+} as const;
+
+const id = z.string().trim().min(1);
+
+// Optional text: trimmed, and an empty string is stored as null.
+function optionalText(max: number, label: string) {
+  return z
+    .string()
+    .trim()
+    .max(
+      max,
+      `${label} must be ${max.toLocaleString("en-US")} characters or fewer.`,
+    )
+    .transform((value) => (value === "" ? null : value))
+    .nullable()
+    .optional();
+}
+
+const promptFields = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Give the prompt a title.")
+    .max(
+      PROMPT_LIMITS.title,
+      `Keep the title under ${PROMPT_LIMITS.title} characters.`,
+    ),
+  // Not trimmed: whitespace and line breaks are part of a prompt.
+  body: z
+    .string()
+    .max(
+      PROMPT_LIMITS.body,
+      `The prompt must be ${PROMPT_LIMITS.body.toLocaleString("en-US")} characters or fewer.`,
+    )
+    .refine((value) => value.trim().length > 0, "The prompt can't be empty."),
+  description: optionalText(PROMPT_LIMITS.description, "The description"),
+  folderId: id.nullable().optional(),
+  categoryId: id.nullable().optional(),
+  tagIds: z
+    .array(id)
+    .max(PROMPT_LIMITS.tags, `Use at most ${PROMPT_LIMITS.tags} tags.`)
+    .transform((ids) => [...new Set(ids)])
+    .optional(),
+  isFavorite: z.boolean().optional(),
+});
+
+// A short "what changed" note, saved on the version a save creates.
+const note = optionalText(PROMPT_LIMITS.note, "The note");
+
+export const createPromptSchema = promptFields.extend({ note });
+
+// Every field is optional: send only what changes (for example `{ folderId }` to
+// move a prompt, or `{ isFavorite }` to star it).
+export const updatePromptSchema = promptFields.partial().extend({ note });
+
+export type CreatePromptInput = z.infer<typeof createPromptSchema>;
+export type UpdatePromptInput = z.infer<typeof updatePromptSchema>;
+
+// Sorting and filtering for the library list. Later issues add more sorts (PRO-27)
+// and filters (PRO-24, PRO-25).
+export const PROMPT_SORTS = ["updated", "created", "title"] as const;
+export type PromptSort = (typeof PROMPT_SORTS)[number];
+
+export const listPromptsSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(24),
+  sort: z.enum(PROMPT_SORTS).default("updated"),
+  // A folder ID, or null for prompts that aren't in any folder.
+  folderId: id.nullable().optional(),
+  categoryId: id.optional(),
+  // Prompts with any of these tags.
+  tagIds: z.array(id).optional(),
+  favoritesOnly: z.boolean().optional(),
+});
+
+export type ListPromptsInput = z.input<typeof listPromptsSchema>;
+export type ListPromptsParams = z.output<typeof listPromptsSchema>;
+
+// Field-level error messages, keyed by field name, ready for a form to show.
+export type FieldErrors = Partial<Record<string, string[]>>;
+
+export function fieldErrorsFrom(error: z.ZodError): FieldErrors {
+  return z.flattenError(error).fieldErrors as FieldErrors;
+}

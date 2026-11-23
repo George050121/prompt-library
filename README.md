@@ -139,7 +139,12 @@ erDiagram
 
 ## Testing and CI
 
-**Unit and component tests** use [Vitest](https://vitest.dev) and [Testing Library](https://testing-library.com). Put them next to the code as `*.test.ts` or `*.test.tsx` (for example [`src/lib/redirects.test.ts`](src/lib/redirects.test.ts)), and run them with `npm test`. Vitest can't render `async` Server Components, so cover those with end-to-end tests.
+`npm test` runs two groups of [Vitest](https://vitest.dev) tests (see [`vitest.config.mts`](vitest.config.mts)):
+
+- **Unit and component tests** (`*.test.ts`, `*.test.tsx`) run in jsdom with [Testing Library](https://testing-library.com), and need no database. Example: [`src/lib/redirects.test.ts`](src/lib/redirects.test.ts). Vitest can't render `async` Server Components, so cover those with end-to-end tests.
+- **Database tests** (`*.db.test.ts`) run against a separate **`prompt_library_test`** database on the same Postgres, so your data is never touched. It's created and migrated automatically ([`vitest.db-setup.ts`](vitest.db-setup.ts)), and the setup refuses any database whose name doesn't end in `_test`. Postgres must be running (`npm run db:start`). Example: [`src/lib/prompts/service.db.test.ts`](src/lib/prompts/service.db.test.ts).
+
+Run one group with `npx vitest run --project unit` or `--project db`.
 
 **End-to-end tests** use [Playwright](https://playwright.dev) and live in [`e2e/`](e2e). Run them with `npm run test:e2e`:
 
@@ -152,7 +157,7 @@ erDiagram
 1. Formatting
 2. Lint
 3. Typecheck
-4. Unit tests
+4. Unit and database tests
 5. Database migrations
 6. Sample data (seeded twice, to prove it's safe to rerun)
 7. Production build
@@ -171,8 +176,22 @@ src/
   components/ui/    shadcn/ui components (add more with `npx shadcn@latest add <name>`)
   generated/        Generated Prisma client (git-ignored)
   lib/              Shared helpers: database client (`db.ts`), auth (`auth.ts`, `session.ts`, `auth-client.ts`)
+    prompts/        Prompt validation, data access and server actions (see below)
   proxy.ts          Redirects signed-out visitors to /sign-in
 ```
+
+## Working with prompts on the server
+
+Everything for saving and reading prompts is in [`src/lib/prompts/`](src/lib/prompts):
+
+| File                                       | Use it for                                                                                                                                                                                                                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`schemas.ts`](src/lib/prompts/schemas.ts) | Zod schemas and limits for prompt input and list parameters. Safe to import in client components, so forms can validate with the same rules.                                                                                                                           |
+| [`queries.ts`](src/lib/prompts/queries.ts) | Reads for the signed-in user, from Server Components: `getMyPrompt(id)` and `listMyPrompts({ page, sort, folderId, ... })`. Call them inside `<Suspense>`.                                                                                                             |
+| [`actions.ts`](src/lib/prompts/actions.ts) | Server actions: `createPromptAction`, `updatePromptAction` (send only the fields that change) and `deletePromptAction` (moves to the trash). They return `{ ok: true, data }` or `{ ok: false, error: "invalid", fieldErrors }` / `{ ok: false, error: "not_found" }`. |
+| [`service.ts`](src/lib/prompts/service.ts) | The data layer underneath. Every function takes the owner's ID and only touches that user's rows; another user's prompt is "not found".                                                                                                                                |
+
+Saving a new title or body adds a version. Moving, tagging or starring a prompt doesn't.
 
 ## Editor setup
 

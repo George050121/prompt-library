@@ -63,7 +63,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit tests
+      # Unit tests, plus database tests against prompt_library_test on the
+      # Postgres service (created and migrated by vitest.db-setup.ts).
+      - name: Unit and database tests
         run: npm test
 
       - name: Apply database migrations
