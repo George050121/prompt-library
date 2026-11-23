@@ -26,10 +26,9 @@ const libraryLinks = [
   { title: "Trash", href: "/trash", icon: Trash2 },
 ];
 
-// Folders, categories and tags are placeholders until their issues land
-// (PRO-18, PRO-22 and PRO-23). Each section shows an empty state for now.
+// Categories and tags are placeholders until their issues land (PRO-22 and
+// PRO-23). Each section shows an empty state for now.
 const organizeSections = [
-  { title: "Folders", empty: "No folders yet", addLabel: "New folder" },
   { title: "Categories", empty: "No categories yet", addLabel: "New category" },
   { title: "Tags", empty: "No tags yet", addLabel: "New tag" },
 ];
@@ -65,7 +64,12 @@ function ActiveLibraryLinks() {
   return <LibraryLinks pathname={usePathname()} />;
 }
 
-export function AppSidebar() {
+export function AppSidebar({
+  folders,
+}: {
+  /** The Folders section, rendered on the server (see SidebarFolders). */
+  folders: React.ReactNode;
+}) {
   const closeMobileSidebar = useCloseMobileSidebar();
 
   return (
@@ -99,6 +103,8 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {folders}
 
         {organizeSections.map((section) => (
           // Hidden when the sidebar is collapsed to icons. In that mode shadcn moves each

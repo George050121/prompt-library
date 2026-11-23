@@ -161,6 +161,17 @@ async function saveOrder(
   }
 }
 
+/** One of the owner's folders, or null if it doesn't exist or isn't theirs. */
+export async function getFolder(
+  ownerId: string,
+  id: string,
+): Promise<FolderDTO | null> {
+  return prisma.folder.findFirst({
+    where: { id, ownerId },
+    select: folderSelect,
+  });
+}
+
 /** Creates a folder at the end of its parent's folders. */
 export async function createFolder(
   ownerId: string,

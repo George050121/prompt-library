@@ -41,4 +41,13 @@ describe("libraryHref", () => {
     expect(libraryHref({ view: "grid", page: 2 })).toBe("/?page=2");
     expect(libraryHref({ view: "list", page: 3 })).toBe("/?view=list&page=3");
   });
+
+  it("uses another page's path, such as a folder's", () => {
+    expect(libraryHref({ view: "grid", page: 1 }, "/folders/f1")).toBe(
+      "/folders/f1",
+    );
+    expect(libraryHref({ view: "list", page: 2 }, "/folders/f1")).toBe(
+      "/folders/f1?view=list&page=2",
+    );
+  });
 });

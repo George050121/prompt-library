@@ -190,7 +190,12 @@ function Breadcrumb({ folderTrail }: { folderTrail: FolderCrumb[] }) {
         {folderTrail.map((folder) => (
           <li key={folder.id} className="flex items-center gap-1">
             <ChevronRight className="size-3.5" aria-hidden />
-            {folder.name}
+            <Link
+              href={`/folders/${folder.id}`}
+              className="hover:text-foreground"
+            >
+              {folder.name}
+            </Link>
           </li>
         ))}
       </ol>
