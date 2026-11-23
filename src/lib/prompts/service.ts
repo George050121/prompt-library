@@ -16,6 +16,7 @@ import {
   type PromptSort,
   type UpdatePromptInput,
 } from "./schemas";
+import { TRASH_DAYS, trashCutoff } from "./trash";
 
 // Data access for prompts. Every function takes the owner's user ID and only
 // ever touches that user's rows, so another user's prompt is simply "not found".
@@ -438,13 +439,102 @@ export async function restoreVersion(
   });
 }
 
-/** Moves a prompt to the trash (soft delete). Restoring comes with the trash view (PRO-16). */
+// ---------------------------------------------------------------------------
+// Trash
+// ---------------------------------------------------------------------------
+
+// Moving a prompt to the trash and back isn't editing it, so both leave
+// updatedAt alone and an undone delete puts the prompt back where it was in the
+// "Last updated" sort. That's why they're raw SQL: Prisma sets an @updatedAt
+// field on every update. Times are taken in UTC, like Prisma stores them.
+
+/** Moves a prompt to the trash (soft delete). */
 export async function deletePrompt(ownerId: string, id: string): Promise<void> {
-  const { count } = await prisma.prompt.updateMany({
-    where: { id, ownerId, deletedAt: null },
-    data: { deletedAt: new Date() },
+  const count = await prisma.$executeRaw`
+    UPDATE "Prompt"
+    SET "deletedAt" = now() AT TIME ZONE 'UTC'
+    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+  `;
+  if (count === 0) throw new PromptNotFoundError();
+}
+
+/**
+ * Takes a prompt out of the trash. Throws if it isn't in the owner's trash,
+ * including when it has been there longer than TRASH_DAYS.
+ */
+export async function restorePrompt(
+  ownerId: string,
+  id: string,
+): Promise<void> {
+  const count = await prisma.$executeRaw`
+    UPDATE "Prompt"
+    SET "deletedAt" = NULL
+    WHERE "id" = ${id} AND "ownerId" = ${ownerId}
+      AND "deletedAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${TRASH_DAYS}::int)
+  `;
+  if (count === 0) throw new PromptNotFoundError();
+}
+
+/** A prompt in the trash. */
+export type TrashItem = {
+  id: string;
+  title: string;
+  body: string;
+  versionCount: number;
+  deletedAt: Date;
+};
+
+/** The owner's trash, most recently deleted first. */
+export async function listTrash(
+  ownerId: string,
+  now: Date = new Date(),
+): Promise<TrashItem[]> {
+  const rows = await prisma.prompt.findMany({
+    where: { ownerId, deletedAt: { gte: trashCutoff(now) } },
+    orderBy: [{ deletedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      title: true,
+      body: true,
+      deletedAt: true,
+      _count: { select: { versions: true } },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    versionCount: row._count.versions,
+    // Never null here: the query only finds deleted prompts.
+    deletedAt: row.deletedAt ?? now,
+  }));
+}
+
+/**
+ * Deletes a prompt in the trash for good, with its versions and tags. Only
+ * works on prompts already in the trash, so nothing is lost in one step.
+ */
+export async function deletePromptForever(
+  ownerId: string,
+  id: string,
+): Promise<void> {
+  const { count } = await prisma.prompt.deleteMany({
+    where: { id, ownerId, deletedAt: { not: null } },
   });
   if (count === 0) throw new PromptNotFoundError();
+}
+
+/**
+ * Deletes, for every user, the prompts that have been in the trash longer
+ * than TRASH_DAYS. Run daily by the cron job. Returns how many it deleted.
+ */
+export async function purgeExpiredTrash(
+  now: Date = new Date(),
+): Promise<number> {
+  const { count } = await prisma.prompt.deleteMany({
+    where: { deletedAt: { lt: trashCutoff(now) } },
+  });
+  return count;
 }
 
 /**

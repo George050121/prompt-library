@@ -9,8 +9,9 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { unstable_rethrow } from "next/navigation";
-import { useState, useTransition } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { startTransition, useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import {
   AlertDialog,
@@ -31,11 +32,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { shorten } from "@/lib/format";
 import {
   type ActionFailure,
-  deletePromptAndOpenLibraryAction,
+  type ActionResult,
+  deletePromptAction,
   duplicatePromptAction,
+  restorePromptAction,
 } from "@/lib/prompts/actions";
+import { TRASH_DAYS } from "@/lib/prompts/trash";
 
 import { CopyButton } from "./copy-button";
 
@@ -47,6 +52,32 @@ function failureMessage(failure: ActionFailure, task: string): string {
   }
   const reason = Object.values(failure.fieldErrors).flat()[0];
   return `Couldn't ${task} the prompt.${reason ? ` ${reason}` : ""}`;
+}
+
+/** Takes a just-deleted prompt back out of the trash, from the Undo toast. */
+async function undoDelete(
+  prompt: { id: string; title: string },
+  openPrompt: () => void,
+) {
+  const toastId = `delete-${prompt.id}`;
+  try {
+    const result = await restorePromptAction(prompt.id);
+    if (result.ok) {
+      toast.success(`Restored “${shorten(prompt.title)}”`, {
+        id: toastId,
+        action: { label: "Open", onClick: openPrompt },
+      });
+    } else {
+      toast.error("Couldn't undo. The prompt is no longer in the trash.", {
+        id: toastId,
+      });
+    }
+  } catch {
+    toast.error(
+      `Couldn't undo. ${OFFLINE} You can also restore it from the trash.`,
+      { id: toastId },
+    );
+  }
 }
 
 function ComingSoon() {
@@ -61,14 +92,15 @@ export function PromptActions({
 }: {
   prompt: { id: string; title: string; body: string };
 }) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [duplicating, startDuplicate] = useTransition();
   const [deleting, startDelete] = useTransition();
 
-  // Both actions open another page when they succeed, by redirecting, which
-  // the client sees as a thrown signal. unstable_rethrow lets that through, so
-  // only real failures are shown here.
+  // Duplicating opens the copy by redirecting, which the client sees as a
+  // thrown signal. unstable_rethrow lets that through, so only real failures
+  // are shown here.
   function duplicate() {
     setError(null);
     startDuplicate(async () => {
@@ -86,15 +118,35 @@ export function PromptActions({
   function deletePrompt() {
     setError(null);
     startDelete(async () => {
+      let result: ActionResult<null>;
       try {
-        const failure = await deletePromptAndOpenLibraryAction(prompt.id);
-        setConfirmingDelete(false);
-        setError(failureMessage(failure, "delete"));
-      } catch (caught) {
-        unstable_rethrow(caught);
+        result = await deletePromptAction(prompt.id);
+      } catch {
         setConfirmingDelete(false);
         setError(`Couldn't delete the prompt. ${OFFLINE}`);
+        return;
       }
+      if (!result.ok) {
+        setConfirmingDelete(false);
+        setError(failureMessage(result, "delete"));
+        return;
+      }
+      toast(`Moved “${shorten(prompt.title)}” to the trash`, {
+        id: `delete-${prompt.id}`,
+        duration: 8000,
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void undoDelete(prompt, () => router.push(`/prompts/${prompt.id}`)),
+        },
+      });
+      // Leave the deleted prompt's page for the library. Replace it in the
+      // history, so Back doesn't return to it. Updates after an await need
+      // their own transition to stay part of this one.
+      startTransition(() => {
+        setConfirmingDelete(false);
+        router.replace("/");
+      });
     });
   }
 
@@ -174,8 +226,8 @@ export function PromptActions({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this prompt?</AlertDialogTitle>
             <AlertDialogDescription>
-              &ldquo;{prompt.title}&rdquo; moves to the trash. A trash view to
-              restore deleted prompts is coming soon.
+              &ldquo;{prompt.title}&rdquo; moves to the trash. You can restore
+              it from there for {TRASH_DAYS} days.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

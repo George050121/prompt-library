@@ -45,3 +45,9 @@ export async function getMyPromptHistory(
   const { id: ownerId } = await requireUser();
   return service.getPromptHistory(ownerId, id, query);
 }
+
+/** The signed-in user's trash, most recently deleted first. */
+export async function listMyTrash() {
+  const { id: ownerId } = await requireUser();
+  return service.listTrash(ownerId);
+}

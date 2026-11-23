@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { copyText } from "@/lib/clipboard";
+import { shorten } from "@/lib/format";
 import { recordPromptCopyAction } from "@/lib/prompts/actions";
 import { findVariables, type VariableValues } from "@/lib/prompts/variables";
 
@@ -27,9 +28,6 @@ const labels: Record<CopyState, string> = {
 // One copy toast at a time: copying again, or copying another prompt,
 // replaces it instead of stacking another.
 const TOAST_ID = "prompt-copy";
-
-const shorten = (title: string, max = 60) =>
-  title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title;
 
 /**
  * Copies a prompt's text, confirms it in a toast and counts the copy toward
