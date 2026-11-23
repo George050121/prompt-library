@@ -11,13 +11,15 @@ Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`).
 - [Postgres 17](https://www.postgresql.org) and [Prisma 7](https://www.prisma.io) (with the `pg` driver adapter)
 - [Better Auth](https://www.better-auth.com) for sign-in with GitHub, with sessions stored in Postgres
 - ESLint and Prettier
+- Vitest and Testing Library for unit tests, Playwright for end-to-end tests, GitHub Actions for CI
 - Coming next: the Claude API (see `.env.example`)
 
 ## Getting started
 
-Requirements: Node.js 20.9 or newer, npm, and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for the local database).
+Requirements: **Node.js 22** (see [`.nvmrc`](.nvmrc); Node 20 is end-of-life and the test tools need 22.12 or newer), npm, and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for the local database).
 
 ```bash
+nvm use                     # switch to the Node version in .nvmrc (or install it: nvm install)
 npm install                 # also generates the Prisma client
 cp .env.example .env.local  # local settings; the database URL already matches Docker
 npm run db:start            # start Postgres in Docker and wait until it's ready
@@ -121,6 +123,9 @@ erDiagram
 | `npm run typecheck`    | Generate route types, then check types with `tsc`              |
 | `npm run format`       | Format every file with Prettier                                |
 | `npm run format:check` | Check formatting without changing files (for CI)               |
+| `npm test`             | Run unit and component tests once (Vitest)                     |
+| `npm run test:watch`   | Run unit tests and re-run them as files change                 |
+| `npm run test:e2e`     | Run end-to-end tests in Chromium (Playwright)                  |
 | `npm run db:start`     | Start local Postgres in Docker and wait until it's healthy     |
 | `npm run db:stop`      | Stop local Postgres (data is kept)                             |
 | `npm run db:migrate`   | Create and apply a migration from schema changes (development) |
@@ -130,9 +135,33 @@ erDiagram
 | `npm run db:studio`    | Open Prisma Studio to browse and edit data                     |
 | `npm run db:generate`  | Regenerate the Prisma client                                   |
 
+## Testing and CI
+
+**Unit and component tests** use [Vitest](https://vitest.dev) and [Testing Library](https://testing-library.com). Put them next to the code as `*.test.ts` or `*.test.tsx` (for example [`src/lib/redirects.test.ts`](src/lib/redirects.test.ts)), and run them with `npm test`. Vitest can't render `async` Server Components, so cover those with end-to-end tests.
+
+**End-to-end tests** use [Playwright](https://playwright.dev) and live in [`e2e/`](e2e). Run them with `npm run test:e2e`:
+
+- The first time, install the browser with `npx playwright install chromium`. The very first launch can be slow while macOS checks the new browser.
+- Playwright starts `npm run dev` for you, or reuses one that's already running. The database must be running (`npm run db:start`).
+- Failed runs leave a report in `playwright-report/`. Open it with `npx playwright show-report`.
+
+**CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and every push to `main`. One job, named **Checks**, runs these steps in order, against a throwaway Postgres container:
+
+1. Formatting
+2. Lint
+3. Typecheck
+4. Unit tests
+5. Database migrations
+6. Production build
+7. End-to-end tests
+
+The env values in the workflow are test-only placeholders, not secrets.
+
 ## Project structure
 
 ```
+.github/workflows/  CI workflow
+e2e/                Playwright end-to-end tests
 prisma/             Prisma schema, migrations and seed script
 src/
   app/              Routes, layouts and global styles (App Router)
