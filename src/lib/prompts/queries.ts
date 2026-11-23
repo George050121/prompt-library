@@ -36,3 +36,12 @@ export async function getMyPromptDetails(id: string) {
   const { id: ownerId } = await requireUser();
   return service.getPromptDetails(ownerId, id);
 }
+
+/** The signed-in user's prompt history, or null. See getPromptHistory. */
+export async function getMyPromptHistory(
+  id: string,
+  query: { version?: number; compare?: number },
+) {
+  const { id: ownerId } = await requireUser();
+  return service.getPromptHistory(ownerId, id, query);
+}

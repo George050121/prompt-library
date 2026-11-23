@@ -27,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -132,12 +133,13 @@ export function PromptActions({
               Move to folder…
               <ComingSoon />
             </DropdownMenuItem>
-            {/* Version history comes in PRO-15. */}
-            <DropdownMenuItem disabled>
+            <DropdownMenuLinkItem
+              closeOnClick
+              render={<Link href={`/prompts/${prompt.id}/history`} />}
+            >
               <History />
               Version history
-              <ComingSoon />
-            </DropdownMenuItem>
+            </DropdownMenuLinkItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
