@@ -176,6 +176,20 @@ describe("creating a prompt", () => {
     );
     expect(screen.getByText("8 characters · ~2 tokens")).toBeInTheDocument();
   });
+
+  it("counts and highlights the prompt's variables", () => {
+    const { container } = renderCreate();
+    fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), {
+      target: { value: "Hi {{name}}, {{name}} and {{tone:warm}} {{user.id}}" },
+    });
+
+    expect(screen.getByText(/ · 2 variables$/)).toBeInTheDocument();
+    expect(
+      [...container.querySelectorAll("[aria-hidden] mark")].map(
+        (mark) => mark.textContent,
+      ),
+    ).toEqual(["{{name}}", "{{name}}", "{{tone:warm}}"]);
+  });
 });
 
 describe("editing a prompt", () => {

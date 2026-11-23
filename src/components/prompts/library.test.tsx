@@ -73,7 +73,8 @@ describe("PromptCard", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     recordCopyAction.mockResolvedValue({ ok: true, data: null });
-    const prompt = makePrompt();
+    // No variables, so it copies straight away (see copy-button.test.tsx).
+    const prompt = makePrompt({ body: "Summarize these notes." });
     render(<PromptCard prompt={prompt} now={now} />);
 
     const copy = screen.getByRole("button", {
