@@ -1,0 +1,288 @@
+import "server-only";
+
+import type { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/db";
+
+import type {
+  CreatePromptInput,
+  ListPromptsParams,
+  PromptSort,
+  UpdatePromptInput,
+} from "./schemas";
+
+// Data access for prompts. Every function takes the owner's user ID and only
+// ever touches that user's rows, so another user's prompt is simply "not found".
+// Callers get the ID from requireUser(); see queries.ts and actions.ts.
+
+export class PromptNotFoundError extends Error {
+  constructor() {
+    super("Prompt not found.");
+    this.name = "PromptNotFoundError";
+  }
+}
+
+// A folder, category or tag ID that doesn't exist or belongs to someone else.
+export class InvalidReferenceError extends Error {
+  constructor(
+    readonly field: "folderId" | "categoryId" | "tagIds",
+    message: string,
+  ) {
+    super(message);
+    this.name = "InvalidReferenceError";
+  }
+}
+
+const promptInclude = {
+  folder: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true, color: true } },
+  tags: {
+    select: { tag: { select: { id: true, name: true } } },
+    orderBy: { tag: { name: "asc" } },
+  },
+  _count: { select: { versions: true } },
+} satisfies Prisma.PromptInclude;
+
+type PromptRow = Prisma.PromptGetPayload<{ include: typeof promptInclude }>;
+
+// What the app passes around: no owner ID or soft-delete field.
+export type PromptDTO = {
+  id: string;
+  title: string;
+  body: string;
+  description: string | null;
+  folder: { id: string; name: string } | null;
+  category: { id: string; name: string; color: string } | null;
+  tags: { id: string; name: string }[];
+  isFavorite: boolean;
+  usageCount: number;
+  lastUsedAt: Date | null;
+  versionCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toDTO(row: PromptRow): PromptDTO {
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    description: row.description,
+    folder: row.folder,
+    category: row.category,
+    tags: row.tags.map(({ tag }) => tag),
+    isFavorite: row.isFavorite,
+    usageCount: row.usageCount,
+    lastUsedAt: row.lastUsedAt,
+    versionCount: row._count.versions,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+type Tx = Prisma.TransactionClient;
+
+async function assertReferencesOwned(
+  tx: Tx,
+  ownerId: string,
+  refs: {
+    folderId?: string | null;
+    categoryId?: string | null;
+    tagIds?: string[];
+  },
+) {
+  if (refs.folderId) {
+    const found = await tx.folder.count({
+      where: { id: refs.folderId, ownerId },
+    });
+    if (!found)
+      throw new InvalidReferenceError("folderId", "That folder doesn't exist.");
+  }
+  if (refs.categoryId) {
+    const found = await tx.category.count({
+      where: { id: refs.categoryId, ownerId },
+    });
+    if (!found)
+      throw new InvalidReferenceError(
+        "categoryId",
+        "That category doesn't exist.",
+      );
+  }
+  if (refs.tagIds?.length) {
+    const found = await tx.tag.count({
+      where: { id: { in: refs.tagIds }, ownerId },
+    });
+    if (found !== refs.tagIds.length) {
+      throw new InvalidReferenceError(
+        "tagIds",
+        "One or more tags don't exist.",
+      );
+    }
+  }
+}
+
+/** Creates a prompt and its first version. */
+export async function createPrompt(
+  ownerId: string,
+  input: CreatePromptInput,
+): Promise<PromptDTO> {
+  return prisma.$transaction(async (tx) => {
+    await assertReferencesOwned(tx, ownerId, input);
+
+    const row = await tx.prompt.create({
+      data: {
+        ownerId,
+        title: input.title,
+        body: input.body,
+        description: input.description ?? null,
+        folderId: input.folderId ?? null,
+        categoryId: input.categoryId ?? null,
+        isFavorite: input.isFavorite ?? false,
+        versions: {
+          create: {
+            version: 1,
+            title: input.title,
+            body: input.body,
+            source: "MANUAL",
+            note: input.note ?? null,
+          },
+        },
+        tags: { create: (input.tagIds ?? []).map((tagId) => ({ tagId })) },
+      },
+      include: promptInclude,
+    });
+    return toDTO(row);
+  });
+}
+
+/** One prompt, or null if it doesn't exist, isn't the owner's, or is in the trash. */
+export async function getPrompt(
+  ownerId: string,
+  id: string,
+): Promise<PromptDTO | null> {
+  const row = await prisma.prompt.findFirst({
+    where: { id, ownerId, deletedAt: null },
+    include: promptInclude,
+  });
+  return row ? toDTO(row) : null;
+}
+
+/**
+ * Updates the fields that are present in `input`. A new version is saved only
+ * when the title or body actually changes; moving, tagging or starring a prompt
+ * doesn't create one.
+ */
+export async function updatePrompt(
+  ownerId: string,
+  id: string,
+  input: UpdatePromptInput,
+): Promise<PromptDTO> {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.prompt.findFirst({
+      where: { id, ownerId, deletedAt: null },
+      select: { title: true, body: true },
+    });
+    if (!existing) throw new PromptNotFoundError();
+
+    await assertReferencesOwned(tx, ownerId, input);
+
+    const title = input.title ?? existing.title;
+    const body = input.body ?? existing.body;
+    if (title !== existing.title || body !== existing.body) {
+      const latest = await tx.promptVersion.findFirst({
+        where: { promptId: id },
+        orderBy: { version: "desc" },
+        select: { version: true },
+      });
+      await tx.promptVersion.create({
+        data: {
+          promptId: id,
+          version: (latest?.version ?? 0) + 1,
+          title,
+          body,
+          source: "MANUAL",
+          note: input.note ?? null,
+        },
+      });
+    }
+
+    if (input.tagIds !== undefined) {
+      await tx.promptTag.deleteMany({ where: { promptId: id } });
+      await tx.promptTag.createMany({
+        data: input.tagIds.map((tagId) => ({ promptId: id, tagId })),
+      });
+    }
+
+    const row = await tx.prompt.update({
+      where: { id },
+      data: {
+        title,
+        body,
+        description: input.description,
+        folderId: input.folderId,
+        categoryId: input.categoryId,
+        isFavorite: input.isFavorite,
+      },
+      include: promptInclude,
+    });
+    return toDTO(row);
+  });
+}
+
+/** Moves a prompt to the trash (soft delete). Restoring comes with the trash view (PRO-16). */
+export async function deletePrompt(ownerId: string, id: string): Promise<void> {
+  const { count } = await prisma.prompt.updateMany({
+    where: { id, ownerId, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
+  if (count === 0) throw new PromptNotFoundError();
+}
+
+const orderBy: Record<PromptSort, Prisma.PromptOrderByWithRelationInput[]> = {
+  updated: [{ updatedAt: "desc" }, { id: "desc" }],
+  created: [{ createdAt: "desc" }, { id: "desc" }],
+  title: [{ title: "asc" }, { id: "asc" }],
+};
+
+export type PromptPage = {
+  items: PromptDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+};
+
+/** A page of the owner's prompts (not in the trash), filtered and sorted. */
+export async function listPrompts(
+  ownerId: string,
+  params: ListPromptsParams,
+): Promise<PromptPage> {
+  const where: Prisma.PromptWhereInput = {
+    ownerId,
+    deletedAt: null,
+    ...(params.folderId !== undefined && { folderId: params.folderId }),
+    ...(params.categoryId && { categoryId: params.categoryId }),
+    ...(params.tagIds?.length && {
+      tags: { some: { tagId: { in: params.tagIds } } },
+    }),
+    ...(params.favoritesOnly && { isFavorite: true }),
+  };
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.prompt.findMany({
+      where,
+      orderBy: orderBy[params.sort],
+      skip: (params.page - 1) * params.pageSize,
+      take: params.pageSize,
+      include: promptInclude,
+    }),
+    prisma.prompt.count({ where }),
+  ]);
+
+  return {
+    items: rows.map(toDTO),
+    total,
+    page: params.page,
+    pageSize: params.pageSize,
+    hasMore: params.page * params.pageSize < total,
+  };
+}

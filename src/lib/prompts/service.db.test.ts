@@ -1,0 +1,344 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { prisma } from "@/lib/db";
+
+import { listPromptsSchema } from "./schemas";
+import {
+  createPrompt,
+  deletePrompt,
+  getPrompt,
+  InvalidReferenceError,
+  listPrompts,
+  PromptNotFoundError,
+  updatePrompt,
+} from "./service";
+
+// Runs against the test database (see vitest.config.mts). Each run creates its
+// own users, so tests don't depend on what's already there.
+
+type Fixture = Awaited<ReturnType<typeof createUserWithLibrary>>;
+let alice: Fixture;
+let bob: Fixture;
+
+async function createUserWithLibrary(name: string) {
+  const user = await prisma.user.create({
+    data: { name, email: `${name.toLowerCase()}-${randomUUID()}@example.test` },
+  });
+  const folder = await prisma.folder.create({
+    data: { ownerId: user.id, name: "Work" },
+  });
+  const category = await prisma.category.create({
+    data: { ownerId: user.id, name: "Writing", color: "blue" },
+  });
+  const [tagA, tagB] = await Promise.all(
+    ["email", "summary"].map((tagName) =>
+      prisma.tag.create({ data: { ownerId: user.id, name: tagName } }),
+    ),
+  );
+  return { user, folder, category, tagA: tagA!, tagB: tagB! };
+}
+
+const list = (ownerId: string, params: object = {}) =>
+  listPrompts(ownerId, listPromptsSchema.parse(params));
+
+beforeAll(async () => {
+  alice = await createUserWithLibrary("Alice");
+  bob = await createUserWithLibrary("Bob");
+});
+
+afterAll(async () => {
+  // Deleting the users removes everything they own.
+  await prisma.user.deleteMany({
+    where: { id: { in: [alice.user.id, bob.user.id] } },
+  });
+  await prisma.$disconnect();
+});
+
+describe("createPrompt", () => {
+  it("saves the prompt with its first version, folder, category and tags", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Follow-up email",
+      body: "Write a follow-up to {{name}}.",
+      description: "After meetings",
+      folderId: alice.folder.id,
+      categoryId: alice.category.id,
+      tagIds: [alice.tagB.id, alice.tagA.id],
+      note: "First draft",
+    });
+
+    expect(prompt).toMatchObject({
+      title: "Follow-up email",
+      body: "Write a follow-up to {{name}}.",
+      description: "After meetings",
+      folder: { id: alice.folder.id, name: "Work" },
+      category: { id: alice.category.id, name: "Writing", color: "blue" },
+      isFavorite: false,
+      versionCount: 1,
+    });
+    // Tags come back sorted by name.
+    expect(prompt.tags.map((tag) => tag.name)).toEqual(["email", "summary"]);
+    // The owner's ID isn't exposed.
+    expect(prompt).not.toHaveProperty("ownerId");
+
+    const versions = await prisma.promptVersion.findMany({
+      where: { promptId: prompt.id },
+    });
+    expect(versions).toHaveLength(1);
+    expect(versions[0]).toMatchObject({
+      version: 1,
+      title: "Follow-up email",
+      source: "MANUAL",
+      note: "First draft",
+    });
+  });
+
+  it.each([
+    ["folderId", () => ({ folderId: bob.folder.id })],
+    ["categoryId", () => ({ categoryId: bob.category.id })],
+    ["tagIds", () => ({ tagIds: [alice.tagA.id, bob.tagA.id] })],
+  ] as const)("rejects another user's %s", async (field, refs) => {
+    const attempt = createPrompt(alice.user.id, {
+      title: "t",
+      body: "b",
+      ...refs(),
+    });
+
+    await expect(attempt).rejects.toBeInstanceOf(InvalidReferenceError);
+    await expect(attempt).rejects.toMatchObject({ field });
+  });
+
+  it("rejects a folder that doesn't exist", async () => {
+    await expect(
+      createPrompt(alice.user.id, {
+        title: "t",
+        body: "b",
+        folderId: "no-such-folder",
+      }),
+    ).rejects.toMatchObject({ field: "folderId" });
+  });
+});
+
+describe("getPrompt", () => {
+  it("returns the owner's prompt and hides it from everyone else", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Private",
+      body: "secret",
+    });
+
+    expect(await getPrompt(alice.user.id, prompt.id)).toMatchObject({
+      title: "Private",
+    });
+    expect(await getPrompt(bob.user.id, prompt.id)).toBeNull();
+    expect(await getPrompt(alice.user.id, "no-such-prompt")).toBeNull();
+  });
+});
+
+describe("updatePrompt", () => {
+  it("saves a new version when the title or body changes", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Draft",
+      body: "v1",
+    });
+
+    const updated = await updatePrompt(alice.user.id, prompt.id, {
+      body: "v2",
+      note: "Clearer wording",
+    });
+
+    expect(updated).toMatchObject({
+      title: "Draft",
+      body: "v2",
+      versionCount: 2,
+    });
+    const latest = await prisma.promptVersion.findFirst({
+      where: { promptId: prompt.id },
+      orderBy: { version: "desc" },
+    });
+    expect(latest).toMatchObject({
+      version: 2,
+      title: "Draft",
+      body: "v2",
+      note: "Clearer wording",
+    });
+  });
+
+  it("doesn't create a version when only the folder, tags or favorite change", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Organize me",
+      body: "same",
+      tagIds: [alice.tagA.id],
+    });
+
+    const updated = await updatePrompt(alice.user.id, prompt.id, {
+      folderId: alice.folder.id,
+      tagIds: [alice.tagB.id],
+      isFavorite: true,
+      body: "same",
+    });
+
+    expect(updated).toMatchObject({
+      folder: { id: alice.folder.id },
+      isFavorite: true,
+    });
+    expect(updated.tags.map((tag) => tag.name)).toEqual(["summary"]);
+    expect(updated.versionCount).toBe(1);
+  });
+
+  it("clears the folder with null", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Filed",
+      body: "b",
+      folderId: alice.folder.id,
+    });
+    const updated = await updatePrompt(alice.user.id, prompt.id, {
+      folderId: null,
+    });
+    expect(updated.folder).toBeNull();
+  });
+
+  it("won't touch another user's prompt", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Mine",
+      body: "original",
+    });
+
+    await expect(
+      updatePrompt(bob.user.id, prompt.id, { body: "hijacked" }),
+    ).rejects.toBeInstanceOf(PromptNotFoundError);
+    expect(await getPrompt(alice.user.id, prompt.id)).toMatchObject({
+      body: "original",
+    });
+  });
+
+  it("won't let the owner move a prompt into another user's folder", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Stay",
+      body: "b",
+    });
+    await expect(
+      updatePrompt(alice.user.id, prompt.id, { folderId: bob.folder.id }),
+    ).rejects.toMatchObject({ field: "folderId" });
+  });
+});
+
+describe("deletePrompt", () => {
+  it("moves the prompt to the trash", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Trash me",
+      body: "b",
+    });
+
+    await deletePrompt(alice.user.id, prompt.id);
+
+    expect(await getPrompt(alice.user.id, prompt.id)).toBeNull();
+    const row = await prisma.prompt.findUnique({ where: { id: prompt.id } });
+    expect(row?.deletedAt).toBeInstanceOf(Date);
+    // Already in the trash: deleting again is "not found".
+    await expect(deletePrompt(alice.user.id, prompt.id)).rejects.toBeInstanceOf(
+      PromptNotFoundError,
+    );
+    // Trashed prompts can't be edited either.
+    await expect(
+      updatePrompt(alice.user.id, prompt.id, { title: "Back" }),
+    ).rejects.toBeInstanceOf(PromptNotFoundError);
+  });
+
+  it("won't delete another user's prompt", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Keep",
+      body: "b",
+    });
+
+    await expect(deletePrompt(bob.user.id, prompt.id)).rejects.toBeInstanceOf(
+      PromptNotFoundError,
+    );
+    expect(await getPrompt(alice.user.id, prompt.id)).not.toBeNull();
+  });
+});
+
+describe("listPrompts", () => {
+  let carol: Fixture;
+
+  beforeAll(async () => {
+    carol = await createUserWithLibrary("Carol");
+    const make = (title: string, extra: object = {}) =>
+      createPrompt(carol.user.id, { title, body: `${title} body`, ...extra });
+    // Created one after another, so "updated" order is predictable.
+    await make("Banana", {
+      folderId: carol.folder.id,
+      tagIds: [carol.tagA.id],
+    });
+    await make("Apple", { categoryId: carol.category.id, isFavorite: true });
+    await make("Cherry", { tagIds: [carol.tagB.id] });
+    const trashed = await make("Durian");
+    await deletePrompt(carol.user.id, trashed.id);
+  });
+
+  afterAll(async () => {
+    await prisma.user.delete({ where: { id: carol.user.id } });
+  });
+
+  const titles = (page: { items: { title: string }[] }) =>
+    page.items.map((item) => item.title);
+
+  it("only lists the owner's prompts, without the trash", async () => {
+    const page = await list(carol.user.id);
+    expect(page.total).toBe(3);
+    expect(titles(page)).toEqual(["Cherry", "Apple", "Banana"]); // newest first
+
+    const bobsPage = await list(bob.user.id);
+    expect(titles(bobsPage)).not.toContain("Cherry");
+  });
+
+  it("sorts by title or creation date", async () => {
+    expect(titles(await list(carol.user.id, { sort: "title" }))).toEqual([
+      "Apple",
+      "Banana",
+      "Cherry",
+    ]);
+    expect(titles(await list(carol.user.id, { sort: "created" }))).toEqual([
+      "Cherry",
+      "Apple",
+      "Banana",
+    ]);
+  });
+
+  it("pages through results", async () => {
+    const first = await list(carol.user.id, { sort: "title", pageSize: 2 });
+    expect(titles(first)).toEqual(["Apple", "Banana"]);
+    expect(first).toMatchObject({ total: 3, page: 1, hasMore: true });
+
+    const second = await list(carol.user.id, {
+      sort: "title",
+      pageSize: 2,
+      page: 2,
+    });
+    expect(titles(second)).toEqual(["Cherry"]);
+    expect(second.hasMore).toBe(false);
+  });
+
+  it("filters by folder (or unfiled), category, tags and favorites", async () => {
+    expect(
+      titles(await list(carol.user.id, { folderId: carol.folder.id })),
+    ).toEqual(["Banana"]);
+    expect(
+      titles(await list(carol.user.id, { folderId: null, sort: "title" })),
+    ).toEqual(["Apple", "Cherry"]);
+    expect(
+      titles(await list(carol.user.id, { categoryId: carol.category.id })),
+    ).toEqual(["Apple"]);
+    expect(
+      titles(
+        await list(carol.user.id, {
+          tagIds: [carol.tagA.id, carol.tagB.id],
+          sort: "title",
+        }),
+      ),
+    ).toEqual(["Banana", "Cherry"]);
+    expect(titles(await list(carol.user.id, { favoritesOnly: true }))).toEqual([
+      "Apple",
+    ]);
+  });
+});
