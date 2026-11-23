@@ -10,6 +10,7 @@ import {
   TagList,
   UpdatedAt,
 } from "@/components/prompts/prompt-meta";
+import { TemplateText } from "@/components/prompts/template-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FolderCrumb } from "@/lib/folder-tree";
@@ -84,7 +85,7 @@ async function PromptDetails({
 
           <section aria-label="Prompt text">
             <pre className="overflow-x-auto rounded-xl border bg-muted/40 p-4 font-mono text-sm leading-relaxed break-words whitespace-pre-wrap">
-              {prompt.body}
+              <TemplateText text={prompt.body} />
             </pre>
           </section>
         </article>

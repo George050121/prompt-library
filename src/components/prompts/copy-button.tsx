@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import {
 } from "@/components/ui/tooltip";
 import { copyText } from "@/lib/clipboard";
 import { recordPromptCopyAction } from "@/lib/prompts/actions";
+import { findVariables, type VariableValues } from "@/lib/prompts/variables";
+
+import { FillVariablesDialog } from "./fill-variables-dialog";
 
 type CopyState = "idle" | "copied" | "failed";
 
@@ -30,8 +33,9 @@ const shorten = (title: string, max = 60) =>
 
 /**
  * Copies a prompt's text, confirms it in a toast and counts the copy toward
- * the prompt's usage. Library cards and rows use the small `iconOnly` button;
- * the prompt's page shows the label.
+ * the prompt's usage. A prompt with {{variables}} opens a form to fill them in
+ * first. Library cards and rows use the small `iconOnly` button; the prompt's
+ * page shows the label.
  */
 export function CopyButton({
   prompt,
@@ -41,6 +45,10 @@ export function CopyButton({
   iconOnly?: boolean;
 }) {
   const [state, setState] = useState<CopyState>("idle");
+  const [filling, setFilling] = useState(false);
+  const [values, setValues] = useState<VariableValues>({});
+  const variables = useMemo(() => findVariables(prompt.body), [prompt.body]);
+  const hasVariables = variables.length > 0;
 
   // Go back to the copy icon a couple of seconds after copying.
   useEffect(() => {
@@ -49,9 +57,9 @@ export function CopyButton({
     return () => clearTimeout(timer);
   }, [state]);
 
-  async function copy() {
+  async function copy(text: string) {
     try {
-      await copyText(prompt.body);
+      await copyText(text);
     } catch {
       setState("failed");
       toast.error(
@@ -61,24 +69,21 @@ export function CopyButton({
       return;
     }
     setState("copied");
+    setFilling(false);
     toast.success(`Copied “${shorten(prompt.title)}”`, { id: TOAST_ID });
     // The text is on the clipboard by now. If counting the copy fails (say the
     // connection dropped), the copy itself still worked, so nothing is shown.
     recordPromptCopyAction(prompt.id).catch(() => {});
   }
 
-  const Icon = state === "copied" ? Check : Copy;
-
-  if (!iconOnly) {
-    return (
-      <Button variant="outline" onClick={copy}>
-        <Icon data-icon="inline-start" aria-hidden />
-        {labels[state]}
-      </Button>
-    );
+  function onClick() {
+    if (hasVariables) setFilling(true);
+    else void copy(prompt.body);
   }
 
-  return (
+  const Icon = state === "copied" ? Check : Copy;
+  // The dialog returns focus to this button when it closes.
+  const button = iconOnly ? (
     <Tooltip>
       <TooltipTrigger
         render={
@@ -86,13 +91,42 @@ export function CopyButton({
             variant="ghost"
             size="icon-sm"
             aria-label={`Copy “${prompt.title}”`}
-            onClick={copy}
+            aria-haspopup={hasVariables ? "dialog" : undefined}
+            onClick={onClick}
           />
         }
       >
         <Icon aria-hidden />
       </TooltipTrigger>
-      <TooltipContent>Copy prompt</TooltipContent>
+      <TooltipContent>
+        {hasVariables ? "Fill in and copy" : "Copy prompt"}
+      </TooltipContent>
     </Tooltip>
+  ) : (
+    <Button
+      variant="outline"
+      aria-haspopup={hasVariables ? "dialog" : undefined}
+      onClick={onClick}
+    >
+      <Icon data-icon="inline-start" aria-hidden />
+      {state === "idle" && hasVariables ? "Copy…" : labels[state]}
+    </Button>
+  );
+
+  return (
+    <>
+      {button}
+      {hasVariables ? (
+        <FillVariablesDialog
+          open={filling}
+          onOpenChange={setFilling}
+          prompt={prompt}
+          variables={variables}
+          values={values}
+          onValuesChange={setValues}
+          onCopy={(text) => void copy(text)}
+        />
+      ) : null}
+    </>
   );
 }

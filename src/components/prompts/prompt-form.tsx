@@ -7,9 +7,9 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   useTransition,
 } from "react";
 
@@ -28,6 +28,8 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { useShortcutLabel } from "@/hooks/use-shortcut-label";
+import { pluralize } from "@/lib/format";
 import { createPromptAction, updatePromptAction } from "@/lib/prompts/actions";
 import {
   changesContent,
@@ -46,7 +48,10 @@ import {
   PROMPT_LIMITS,
   updatePromptSchema,
 } from "@/lib/prompts/schemas";
+import { findVariables } from "@/lib/prompts/variables";
 import { cn } from "@/lib/utils";
+
+import { TemplateText } from "./template-text";
 
 const LEAVE_MESSAGE = "Leave without saving? Your changes will be lost.";
 
@@ -89,6 +94,7 @@ export function PromptForm({
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const highlightsRef = useRef<HTMLDivElement>(null);
 
   // Fixed for the life of the form. The edit page gives the form a new key when
   // the prompt changes, which starts a fresh form with the new values.
@@ -277,6 +283,10 @@ export function PromptForm({
 
   const bodyLength = values.body.length;
   const overLimit = bodyLength > PROMPT_LIMITS.body;
+  const variableCount = useMemo(
+    () => findVariables(values.body).length,
+    [values.body],
+  );
 
   return (
     <form
@@ -308,20 +318,45 @@ export function PromptForm({
 
           <Field data-invalid={!!error("body")}>
             <FieldLabel htmlFor={ids.body}>Prompt</FieldLabel>
-            <Textarea
-              ref={bodyRef}
-              id={ids.body}
-              data-field="body"
-              value={values.body}
-              onChange={(event) => setField("body", event.target.value)}
-              placeholder={
-                "You are writing a follow-up email.\n\nRecipient: {{name}}\nTopic: {{topic}}"
-              }
-              required
-              className="min-h-72 font-mono text-sm leading-relaxed md:text-sm"
-              aria-invalid={!!error("body")}
-              aria-describedby={describedBy(errorId("body"), ids.bodyCount)}
-            />
+            {/*
+              Variables are highlighted by a copy of the text behind the editor:
+              same font, padding and wrapping, with the text itself transparent
+              and only the {{variables}} given a background.
+            */}
+            <div className="grid">
+              <div
+                ref={highlightsRef}
+                aria-hidden
+                className="pointer-events-none col-start-1 row-start-1 overflow-hidden rounded-lg border border-transparent px-2.5 py-2 font-mono text-sm leading-relaxed break-words whitespace-pre-wrap text-transparent"
+              >
+                <TemplateText
+                  text={values.body}
+                  markClassName="text-transparent"
+                />
+              </div>
+              <Textarea
+                ref={bodyRef}
+                id={ids.body}
+                data-field="body"
+                value={values.body}
+                onChange={(event) => setField("body", event.target.value)}
+                onScroll={(event) => {
+                  // The editor grows instead of scrolling, but keep the
+                  // highlights in line if it ever does scroll.
+                  if (highlightsRef.current) {
+                    highlightsRef.current.scrollTop =
+                      event.currentTarget.scrollTop;
+                  }
+                }}
+                placeholder={
+                  "You are writing a follow-up email.\n\nRecipient: {{name}}\nTopic: {{topic}}"
+                }
+                required
+                className="col-start-1 row-start-1 min-h-72 font-mono text-sm leading-relaxed md:text-sm"
+                aria-invalid={!!error("body")}
+                aria-describedby={describedBy(errorId("body"), ids.bodyCount)}
+              />
+            </div>
             <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
               <FieldError id={errorId("body")}>{error("body")}</FieldError>
               <FieldDescription
@@ -336,6 +371,9 @@ export function PromptForm({
                   : ""}{" "}
                 {bodyLength === 1 ? "character" : "characters"} · ~
                 {estimateTokens(values.body).toLocaleString("en-US")} tokens
+                {variableCount > 0
+                  ? ` · ${pluralize(variableCount, "variable")}`
+                  : ""}
               </FieldDescription>
             </div>
           </Field>
@@ -516,17 +554,6 @@ export function PromptForm({
   );
 }
 
-const noSubscription = () => () => {};
-
-/** "⌘S" on Apple devices, "Ctrl+S" elsewhere, and nothing during server rendering. */
-function useSaveShortcut() {
-  return useSyncExternalStore(
-    noSubscription,
-    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘S" : "Ctrl+S"),
-    () => null,
-  );
-}
-
 function SaveButton({
   label,
   pending,
@@ -536,7 +563,7 @@ function SaveButton({
   pending: boolean;
   disabled: boolean;
 }) {
-  const shortcut = useSaveShortcut();
+  const shortcut = useShortcutLabel("S");
   return (
     <Button
       type="submit"
