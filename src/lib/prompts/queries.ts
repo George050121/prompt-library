@@ -30,3 +30,9 @@ export async function getMyPromptFormOptions() {
   const { id: ownerId } = await requireUser();
   return service.getPromptFormOptions(ownerId);
 }
+
+/** The signed-in user's prompt with its folder trail, or null. */
+export async function getMyPromptDetails(id: string) {
+  const { id: ownerId } = await requireUser();
+  return service.getPromptDetails(ownerId, id);
+}

@@ -4,11 +4,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db";
 
-import { listPromptsSchema } from "./schemas";
+import { listPromptsSchema, PROMPT_LIMITS } from "./schemas";
 import {
+  copyTitle,
   createPrompt,
   deletePrompt,
+  duplicatePrompt,
   getPrompt,
+  getPromptDetails,
   getPromptFormOptions,
   InvalidReferenceError,
   listPrompts,
@@ -370,5 +373,101 @@ describe("getPromptFormOptions", () => {
 
     const bobsOptions = await getPromptFormOptions(bob.user.id);
     expect(bobsOptions.folders).toEqual([{ id: bob.folder.id, path: "Work" }]);
+  });
+});
+
+describe("getPromptDetails", () => {
+  it("includes the folders above the prompt's folder", async () => {
+    const child = await prisma.folder.create({
+      data: {
+        ownerId: alice.user.id,
+        name: "Clients",
+        parentId: alice.folder.id,
+      },
+    });
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Nested",
+      body: "Hello",
+      folderId: child.id,
+    });
+
+    const details = await getPromptDetails(alice.user.id, prompt.id);
+
+    expect(details?.prompt.id).toBe(prompt.id);
+    expect(details?.folderTrail).toEqual([
+      { id: alice.folder.id, name: "Work" },
+      { id: child.id, name: "Clients" },
+    ]);
+  });
+
+  it("has an empty trail for an unfiled prompt, and nothing for someone else's", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Unfiled",
+      body: "Hello",
+    });
+
+    expect(
+      (await getPromptDetails(alice.user.id, prompt.id))?.folderTrail,
+    ).toEqual([]);
+    expect(await getPromptDetails(bob.user.id, prompt.id)).toBeNull();
+  });
+});
+
+describe("duplicatePrompt", () => {
+  it("copies everything but history, favorite and usage", async () => {
+    const original = await createPrompt(alice.user.id, {
+      title: "Release notes",
+      body: "Turn this changelog into release notes.",
+      description: "For product updates",
+      folderId: alice.folder.id,
+      categoryId: alice.category.id,
+      tagIds: [alice.tagA.id, alice.tagB.id],
+      isFavorite: true,
+    });
+    await updatePrompt(alice.user.id, original.id, { body: "Version two." });
+
+    const copy = await duplicatePrompt(alice.user.id, original.id);
+
+    expect(copy.id).not.toBe(original.id);
+    expect(copy).toMatchObject({
+      title: "Release notes (copy)",
+      body: "Version two.",
+      description: "For product updates",
+      folder: { id: alice.folder.id },
+      category: { id: alice.category.id },
+      isFavorite: false,
+      usageCount: 0,
+      versionCount: 1,
+    });
+    expect(copy.tags.map((tag) => tag.id).sort()).toEqual(
+      [alice.tagA.id, alice.tagB.id].sort(),
+    );
+    const [version] = await prisma.promptVersion.findMany({
+      where: { promptId: copy.id },
+    });
+    expect(version).toMatchObject({
+      version: 1,
+      source: "MANUAL",
+      note: 'Duplicated from "Release notes"',
+    });
+  });
+
+  it("can't copy someone else's prompt", async () => {
+    const original = await createPrompt(alice.user.id, {
+      title: "Private",
+      body: "Hello",
+    });
+    await expect(duplicatePrompt(bob.user.id, original.id)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+  });
+});
+
+describe("copyTitle", () => {
+  it("adds (copy), shortening long titles to fit", () => {
+    expect(copyTitle("Plan my week")).toBe("Plan my week (copy)");
+    const long = copyTitle("x".repeat(PROMPT_LIMITS.title));
+    expect(long).toHaveLength(PROMPT_LIMITS.title);
+    expect(long.endsWith("x (copy)")).toBe(true);
   });
 });

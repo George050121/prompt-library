@@ -2,13 +2,19 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import {
+  type FolderCrumb,
+  folderOptions,
+  folderTrail,
+} from "@/lib/folder-tree";
 
-import { folderOptions, type PromptFormOptions } from "./form-values";
-import type {
-  CreatePromptInput,
-  ListPromptsParams,
-  PromptSort,
-  UpdatePromptInput,
+import type { PromptFormOptions } from "./form-values";
+import {
+  type CreatePromptInput,
+  type ListPromptsParams,
+  PROMPT_LIMITS,
+  type PromptSort,
+  type UpdatePromptInput,
 } from "./schemas";
 
 // Data access for prompts. Every function takes the owner's user ID and only
@@ -165,6 +171,60 @@ export async function getPrompt(
     include: promptInclude,
   });
   return row ? toDTO(row) : null;
+}
+
+/** A prompt and the folders above it, for the prompt's page. */
+export type PromptDetails = {
+  prompt: PromptDTO;
+  /** The prompt's folder and its parents, top level first. Empty if unfiled. */
+  folderTrail: FolderCrumb[];
+};
+
+export async function getPromptDetails(
+  ownerId: string,
+  id: string,
+): Promise<PromptDetails | null> {
+  const [prompt, folders] = await Promise.all([
+    getPrompt(ownerId, id),
+    prisma.folder.findMany({
+      where: { ownerId },
+      select: { id: true, name: true, parentId: true },
+    }),
+  ]);
+  if (!prompt) return null;
+  return {
+    prompt,
+    folderTrail: prompt.folder ? folderTrail(folders, prompt.folder.id) : [],
+  };
+}
+
+/** "Title (copy)", shortened if needed to stay within the title limit. */
+export function copyTitle(title: string): string {
+  const suffix = " (copy)";
+  const room = PROMPT_LIMITS.title - suffix.length;
+  return `${title.length > room ? title.slice(0, room).trimEnd() : title}${suffix}`;
+}
+
+/**
+ * Copies a prompt into a new one with the same text, description, folder,
+ * category and tags. The copy starts its own history at version 1, isn't a
+ * favorite, and has no usage yet.
+ */
+export async function duplicatePrompt(
+  ownerId: string,
+  id: string,
+): Promise<PromptDTO> {
+  const original = await getPrompt(ownerId, id);
+  if (!original) throw new PromptNotFoundError();
+  return createPrompt(ownerId, {
+    title: copyTitle(original.title),
+    body: original.body,
+    description: original.description,
+    folderId: original.folder?.id ?? null,
+    categoryId: original.category?.id ?? null,
+    tagIds: original.tags.map((tag) => tag.id),
+    note: `Duplicated from "${original.title.slice(0, 100)}"`,
+  });
 }
 
 /**
