@@ -1,7 +1,8 @@
 import { Plus, Search } from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
 
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -44,11 +45,14 @@ export function TopBar() {
       </div>
 
       <div className="ml-auto flex items-center gap-2">
-        {/* Creating prompts arrives in PRO-11. */}
-        <Button disabled title="Coming soon" aria-label="New prompt">
+        <Link
+          href="/prompts/new"
+          aria-label="New prompt"
+          className={buttonVariants()}
+        >
           <Plus data-icon="inline-start" aria-hidden />
           <span className="hidden sm:inline">New prompt</span>
-        </Button>
+        </Link>
         <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
           <CurrentUserMenu />
         </Suspense>

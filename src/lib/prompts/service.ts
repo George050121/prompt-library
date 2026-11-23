@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 
+import { folderOptions, type PromptFormOptions } from "./form-values";
 import type {
   CreatePromptInput,
   ListPromptsParams,
@@ -288,4 +289,27 @@ export async function listPrompts(
     pageSize: params.pageSize,
     hasMore: params.page * params.pageSize < total,
   };
+}
+
+/** The owner's folders, categories and tags, for the pickers in the prompt form. */
+export async function getPromptFormOptions(
+  ownerId: string,
+): Promise<PromptFormOptions> {
+  const [folders, categories, tags] = await Promise.all([
+    prisma.folder.findMany({
+      where: { ownerId },
+      select: { id: true, name: true, parentId: true, sortOrder: true },
+    }),
+    prisma.category.findMany({
+      where: { ownerId },
+      select: { id: true, name: true, color: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+    prisma.tag.findMany({
+      where: { ownerId },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  return { folders: folderOptions(folders), categories, tags };
 }
