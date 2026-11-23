@@ -157,7 +157,9 @@ describe("PromptList", () => {
 
 describe("ViewToggle", () => {
   it("marks the current view and keeps the page when switching", () => {
-    render(<ViewToggle params={{ view: "grid", page: 2 }} />);
+    render(
+      <ViewToggle params={{ view: "grid", page: 2, subfolders: false }} />,
+    );
 
     expect(screen.getByRole("link", { name: "Grid" })).toHaveAttribute(
       "aria-current",
@@ -174,7 +176,7 @@ describe("Pagination", () => {
   it("is hidden when everything fits on one page", () => {
     const { container } = render(
       <Pagination
-        params={{ view: "grid", page: 1 }}
+        params={{ view: "grid", page: 1, subfolders: false }}
         total={21}
         pageSize={24}
       />,
@@ -185,7 +187,7 @@ describe("Pagination", () => {
   it("links to the previous and next pages, keeping the view", () => {
     render(
       <Pagination
-        params={{ view: "list", page: 2 }}
+        params={{ view: "list", page: 2, subfolders: false }}
         total={60}
         pageSize={24}
       />,
@@ -205,7 +207,7 @@ describe("Pagination", () => {
   it("disables Next on the last page", () => {
     render(
       <Pagination
-        params={{ view: "grid", page: 3 }}
+        params={{ view: "grid", page: 3, subfolders: false }}
         total={60}
         pageSize={24}
       />,

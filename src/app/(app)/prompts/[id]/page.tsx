@@ -1,9 +1,10 @@
-import { ChevronRight, FlaskConical, Sparkles, Star } from "lucide-react";
+import { FlaskConical, Sparkles, Star } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
 import { PromptActions } from "@/components/prompts/prompt-actions";
 import {
   CategoryBadge,
@@ -13,7 +14,6 @@ import {
 import { TemplateText } from "@/components/prompts/template-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { FolderCrumb } from "@/lib/folder-tree";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getMyPromptDetails } from "@/lib/prompts/queries";
 
@@ -41,7 +41,7 @@ async function PromptDetails({
 
   return (
     <>
-      <Breadcrumb folderTrail={folderTrail} />
+      <FolderBreadcrumb trail={folderTrail} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <article className="min-w-0 space-y-5">
@@ -178,31 +178,6 @@ async function PromptDetails({
  * All prompts › Work › Emails. Folder pages come in PRO-19, so for now only
  * "All prompts" is a link.
  */
-function Breadcrumb({ folderTrail }: { folderTrail: FolderCrumb[] }) {
-  return (
-    <nav aria-label="Breadcrumb">
-      <ol className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-        <li>
-          <Link href="/" className="hover:text-foreground">
-            All prompts
-          </Link>
-        </li>
-        {folderTrail.map((folder) => (
-          <li key={folder.id} className="flex items-center gap-1">
-            <ChevronRight className="size-3.5" aria-hidden />
-            <Link
-              href={`/folders/${folder.id}`}
-              className="hover:text-foreground"
-            >
-              {folder.name}
-            </Link>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
-
 function PromptSkeleton() {
   return (
     <div

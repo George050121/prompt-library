@@ -12,20 +12,25 @@ import {
   OPEN_FOLDERS_COOKIE,
   parseOpenFolders,
 } from "@/lib/folders/open-folders";
-import { getMyFolderTree } from "@/lib/folders/queries";
+import { countMyUnfiledPrompts, getMyFolderTree } from "@/lib/folders/queries";
 
 import { FolderTree } from "./folder-tree";
 
 /**
  * The Folders section of the sidebar, with the folders that were open last
- * time already open. Reads the session and a cookie, so it must sit inside
+ * time already open, and the number of prompts in no folder. Reads the session and a cookie, so it must sit inside
  * <Suspense>, with SidebarFoldersSkeleton as the fallback.
  */
 export async function SidebarFolders() {
-  const [tree, cookieStore] = await Promise.all([getMyFolderTree(), cookies()]);
+  const [tree, unfiledCount, cookieStore] = await Promise.all([
+    getMyFolderTree(),
+    countMyUnfiledPrompts(),
+    cookies(),
+  ]);
   return (
     <FolderTree
       tree={tree}
+      unfiledCount={unfiledCount}
       initialOpen={parseOpenFolders(
         cookieStore.get(OPEN_FOLDERS_COOKIE)?.value,
       )}

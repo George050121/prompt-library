@@ -88,6 +88,24 @@ export function buildFolderTree(
   return build(null, 0);
 }
 
+/**
+ * The folders from the top level down to the one with this ID, such as Work,
+ * then Emails. Empty if it isn't in the tree.
+ */
+export function findFolderPath(tree: FolderNode[], id: string): FolderNode[] {
+  for (const node of tree) {
+    if (node.id === id) return [node];
+    const path = findFolderPath(node.children, id);
+    if (path.length > 0) return [node, ...path];
+  }
+  return [];
+}
+
+/** The IDs of these folders and every folder inside them. */
+export function treeIds(nodes: FolderNode[]): string[] {
+  return nodes.flatMap((node) => [node.id, ...treeIds(node.children)]);
+}
+
 /** A folder and its parents, from the top level down: Work, then Emails. */
 export function folderTrail(
   folders: Omit<FolderRow, "sortOrder">[],

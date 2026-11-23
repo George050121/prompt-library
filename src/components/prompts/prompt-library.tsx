@@ -12,20 +12,26 @@ const PAGE_SIZE = 24;
 
 /**
  * A page of the signed-in user's prompts as a grid or list, with paging: the
- * whole library, or one folder's prompts. Reads the session, so it must sit
- * inside <Suspense>.
+ * whole library, one folder's prompts, or the prompts in no folder. Reads the
+ * session, so it must sit inside <Suspense>.
  */
 export async function PromptLibrary({
   params,
   folderId,
+  folderIds,
   path = "/",
+  controls,
   empty,
 }: {
   params: LibraryParams;
-  /** Only this folder's prompts. Leave out for the whole library. */
-  folderId?: string;
+  /** Only this folder's prompts, or null for prompts in no folder. */
+  folderId?: string | null;
+  /** Only prompts in these folders, such as a folder and its subfolders. */
+  folderIds?: string[];
   /** The page's path, for the view and paging links. */
   path?: string;
+  /** More controls, shown before the grid and list switch. */
+  controls?: React.ReactNode;
   /** What to show when there are no prompts. */
   empty: React.ReactNode;
 }) {
@@ -33,6 +39,7 @@ export async function PromptLibrary({
     page: params.page,
     pageSize: PAGE_SIZE,
     ...(folderId !== undefined && { folderId }),
+    ...(folderIds && { folderIds }),
   });
   const now = new Date();
 
@@ -50,7 +57,10 @@ export async function PromptLibrary({
         <p className="text-sm text-muted-foreground">
           {pluralize(result.total, "prompt")}
         </p>
-        <ViewToggle params={params} path={path} />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {controls}
+          <ViewToggle params={params} path={path} />
+        </div>
       </div>
 
       {params.view === "grid" ? (

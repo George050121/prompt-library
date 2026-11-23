@@ -132,6 +132,33 @@ describe("creating a prompt", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/new-id"));
   });
 
+  it("starts in the folder it was created from", async () => {
+    const user = userEvent.setup();
+    createAction.mockResolvedValue(ok("new-id"));
+    render(
+      <PromptForm
+        options={options}
+        cancelHref="/folders/emails"
+        defaultFolderId="emails"
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Folder" })).toHaveValue(
+      "emails",
+    );
+    expect(screen.getByRole("link", { name: "Cancel" })).toHaveAttribute(
+      "href",
+      "/folders/emails",
+    );
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Hello");
+    await user.type(screen.getByRole("textbox", { name: "Prompt" }), "Hi");
+    await user.click(screen.getByRole("button", { name: /Create prompt/ }));
+
+    expect(createAction).toHaveBeenCalledWith(
+      expect.objectContaining({ folderId: "emails" }),
+    );
+  });
+
   it("shows errors the server sends back next to their field", async () => {
     const user = userEvent.setup();
     createAction.mockResolvedValue({

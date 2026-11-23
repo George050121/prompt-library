@@ -66,7 +66,7 @@ function renderTree({
   const user = userEvent.setup();
   render(
     <SidebarProvider>
-      <FolderTree tree={folders} initialOpen={initialOpen} />
+      <FolderTree tree={folders} initialOpen={initialOpen} unfiledCount={4} />
       <Toaster />
     </SidebarProvider>,
   );
@@ -131,6 +131,17 @@ describe("FolderTree", () => {
   it("shows an empty state when there are no folders", () => {
     renderTree({ folders: [] });
     expect(screen.getByText("No folders yet")).toBeInTheDocument();
+    // With no folders, every prompt is unfiled, so there's no Unfiled link.
+    expect(queryLink(/^Unfiled/)).toBeNull();
+  });
+
+  it("links to the prompts in no folder, after the folders", () => {
+    navigation.pathname = "/unfiled";
+    renderTree();
+    const unfiled = link("Unfiled, 4 prompts");
+    expect(unfiled).toHaveAttribute("href", "/unfiled");
+    expect(unfiled).toHaveAttribute("aria-current", "page");
+    expect(link("Personal, 1 prompt")).not.toHaveAttribute("aria-current");
   });
 });
 

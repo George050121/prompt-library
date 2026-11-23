@@ -5,16 +5,20 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
+import { SubfolderList } from "@/components/folders/subfolder-list";
+import { SubfoldersToggle } from "@/components/prompts/library-controls";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getMyFolder } from "@/lib/folders/queries";
-import { parseLibraryParams } from "@/lib/library-params";
+import type { FolderNode } from "@/lib/folder-tree";
+import { getMyFolderDetails } from "@/lib/folders/queries";
+import { pluralize } from "@/lib/format";
+import { libraryHref, parseLibraryParams } from "@/lib/library-params";
 
 export const metadata: Metadata = { title: "Folder" };
 
-// A folder's prompts. PRO-19 adds the breadcrumb, subfolders and more.
 export default function FolderPage({
   params,
   searchParams,
@@ -22,17 +26,18 @@ export default function FolderPage({
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       {/* Reads the session and the URL, so it streams in behind a Suspense boundary. */}
-      <Suspense
-        fallback={
-          <>
-            <Skeleton className="h-8 w-48" />
-            <LibrarySkeleton />
-          </>
-        }
-      >
+      <Suspense fallback={<FolderSkeleton />}>
         <FolderContents params={params} searchParams={searchParams} />
       </Suspense>
     </div>
+  );
+}
+
+/** Prompts in a folder's subfolders, at every level. */
+function subfolderPrompts(folder: FolderNode): number {
+  return folder.children.reduce(
+    (sum, child) => sum + child.promptCount + subfolderPrompts(child),
+    0,
   );
 }
 
@@ -41,34 +46,89 @@ async function FolderContents({
   searchParams,
 }: PageProps<"/folders/[id]">) {
   const { id } = await params;
-  const folder = await getMyFolder(id);
-  if (!folder) notFound();
+  const details = await getMyFolderDetails(id);
+  if (!details) notFound();
+  const { folder, trail, ids } = details;
+
+  const path = `/folders/${folder.id}`;
+  const hasSubfolders = folder.children.length > 0;
+  const requested = parseLibraryParams(await searchParams);
+  // "With subfolders" only means something when there are some.
+  const libraryParams = {
+    ...requested,
+    subfolders: hasSubfolders && requested.subfolders,
+  };
+  const inSubfolders = subfolderPrompts(folder);
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight break-words">
-        {folder.name}
-      </h1>
-      <PromptLibrary
-        params={parseLibraryParams(await searchParams)}
-        folderId={folder.id}
-        path={`/folders/${folder.id}`}
-        empty={
-          <EmptyState
-            icon={FolderOpen}
-            title="This folder is empty"
-            description="Prompts you put in this folder show up here."
+      <div className="space-y-2">
+        <FolderBreadcrumb trail={trail} current />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
+            {folder.name}
+          </h1>
+          <Link
+            href={`/prompts/new?folder=${encodeURIComponent(folder.id)}`}
+            className={buttonVariants({ variant: "outline" })}
           >
-            <Link
-              href="/prompts/new"
-              className={buttonVariants({ variant: "outline" })}
+            <Plus data-icon="inline-start" aria-hidden />
+            New prompt in this folder
+          </Link>
+        </div>
+      </div>
+
+      {hasSubfolders ? <SubfolderList folders={folder.children} /> : null}
+
+      <PromptLibrary
+        params={libraryParams}
+        {...(libraryParams.subfolders
+          ? { folderIds: ids }
+          : { folderId: folder.id })}
+        path={path}
+        controls={
+          hasSubfolders ? (
+            <SubfoldersToggle params={libraryParams} path={path} />
+          ) : null
+        }
+        empty={
+          !libraryParams.subfolders && inSubfolders > 0 ? (
+            <EmptyState
+              icon={FolderOpen}
+              title="No prompts directly in this folder"
+              description={`Its subfolders have ${pluralize(inSubfolders, "prompt")}.`}
             >
-              <Plus data-icon="inline-start" aria-hidden />
-              New prompt
-            </Link>
-          </EmptyState>
+              <Link
+                href={libraryHref(
+                  { ...libraryParams, subfolders: true, page: 1 },
+                  path,
+                )}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Show prompts from subfolders
+              </Link>
+            </EmptyState>
+          ) : (
+            <EmptyState
+              icon={FolderOpen}
+              title="This folder is empty"
+              description="Prompts you put in this folder show up here."
+            />
+          )
         }
       />
+    </>
+  );
+}
+
+function FolderSkeleton() {
+  return (
+    <>
+      <div className="space-y-3">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-8 w-48" />
+      </div>
+      <LibrarySkeleton />
     </>
   );
 }

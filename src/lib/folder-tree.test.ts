@@ -4,11 +4,13 @@ import {
   availableName,
   buildFolderTree,
   descendantIds,
+  findFolderPath,
   folderDepth,
   folderOptions,
   folderTrail,
   sameFolderName,
   subtreeHeight,
+  treeIds,
 } from "./folder-tree";
 
 const folder = (
@@ -205,5 +207,37 @@ describe("folder names", () => {
     const result = availableName(name, [name], 100);
     expect(result).toBe(`${"x".repeat(96)} (2)`);
     expect(result).toHaveLength(100);
+  });
+});
+
+describe("findFolderPath and treeIds", () => {
+  const node = (
+    id: string,
+    children: ReturnType<typeof buildFolderTree> = [],
+  ) => ({ id, name: id, parentId: null, promptCount: 0, children });
+  const tree = [
+    node("work", [node("emails", [node("drafts")]), node("meetings")]),
+    node("personal"),
+  ];
+
+  it("finds the folders from the top level down to one", () => {
+    expect(findFolderPath(tree, "drafts").map((step) => step.id)).toEqual([
+      "work",
+      "emails",
+      "drafts",
+    ]);
+    expect(findFolderPath(tree, "personal").map((step) => step.id)).toEqual([
+      "personal",
+    ]);
+    expect(findFolderPath(tree, "missing")).toEqual([]);
+  });
+
+  it("lists a folder and every folder inside it", () => {
+    expect(treeIds(tree.slice(0, 1))).toEqual([
+      "work",
+      "emails",
+      "drafts",
+      "meetings",
+    ]);
   });
 });

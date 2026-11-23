@@ -7,11 +7,14 @@ import {
   buildFolderTree,
   compareFolders,
   descendantIds,
+  type FolderCrumb,
   folderDepth,
   type FolderNode,
   type FolderRow,
+  findFolderPath,
   sameFolderName,
   subtreeHeight,
+  treeIds,
 } from "@/lib/folder-tree";
 
 import {
@@ -365,4 +368,36 @@ export async function getFolderTree(ownerId: string): Promise<FolderNode[]> {
       promptCount: _count.prompts,
     })),
   );
+}
+
+/** What a folder's page shows above its prompts. */
+export type FolderDetails = {
+  /** The folder, with its subfolders and prompt counts. */
+  folder: FolderNode;
+  /** The folder and its parents, top level first, for the breadcrumb. */
+  trail: FolderCrumb[];
+  /** The folder and every folder inside it, for "include subfolders". */
+  ids: string[];
+};
+
+/** A folder's details for its page, or null if it isn't the owner's. One query. */
+export async function getFolderDetails(
+  ownerId: string,
+  id: string,
+): Promise<FolderDetails | null> {
+  const path = findFolderPath(await getFolderTree(ownerId), id);
+  const folder = path.at(-1);
+  if (!folder) return null;
+  return {
+    folder,
+    trail: path.map((node) => ({ id: node.id, name: node.name })),
+    ids: treeIds([folder]),
+  };
+}
+
+/** How many of the owner's prompts aren't in any folder, leaving out the trash. */
+export async function countUnfiledPrompts(ownerId: string): Promise<number> {
+  return prisma.prompt.count({
+    where: { ownerId, folderId: null, deletedAt: null },
+  });
 }

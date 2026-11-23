@@ -71,8 +71,17 @@ type PromptFormProps = {
   /** Where Cancel goes. */
   cancelHref: string;
 } & (
-  | { promptId?: undefined; initialValues?: undefined }
-  | { promptId: string; initialValues: PromptFormValues }
+  | {
+      promptId?: undefined;
+      initialValues?: undefined;
+      /** The folder a new prompt starts in, such as the one it was created from. */
+      defaultFolderId?: string;
+    }
+  | {
+      promptId: string;
+      initialValues: PromptFormValues;
+      defaultFolderId?: undefined;
+    }
 );
 
 /**
@@ -88,6 +97,7 @@ export function PromptForm({
   cancelHref,
   promptId,
   initialValues,
+  defaultFolderId,
 }: PromptFormProps) {
   const isEdit = promptId !== undefined;
   const router = useRouter();
@@ -97,8 +107,15 @@ export function PromptForm({
   const highlightsRef = useRef<HTMLDivElement>(null);
 
   // Fixed for the life of the form. The edit page gives the form a new key when
-  // the prompt changes, which starts a fresh form with the new values.
-  const [initial] = useState(initialValues ?? emptyFormValues);
+  // the prompt changes, and the new prompt page when the starting folder
+  // changes, which starts a fresh form with the new values.
+  const [initial] = useState(
+    () =>
+      initialValues ?? {
+        ...emptyFormValues,
+        folderId: defaultFolderId ?? "",
+      },
+  );
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);

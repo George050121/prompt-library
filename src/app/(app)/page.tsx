@@ -28,7 +28,8 @@ async function AllPrompts({
 }: Pick<PageProps<"/">, "searchParams">) {
   return (
     <PromptLibrary
-      params={parseLibraryParams(await searchParams)}
+      // Folders only matter on a folder's page.
+      params={{ ...parseLibraryParams(await searchParams), subfolders: false }}
       empty={
         <EmptyState
           icon={Library}
