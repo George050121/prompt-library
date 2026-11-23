@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { redirect, RedirectType } from "next/navigation";
+import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/session";
 
@@ -81,12 +81,44 @@ export async function updatePromptAction(
   }
 }
 
+/**
+ * Moves a prompt to the trash. It doesn't refresh the page, because on the
+ * prompt's own page that would show "not found": the caller moves on to
+ * another page instead.
+ */
 export async function deletePromptAction(
   id: string,
 ): Promise<ActionResult<null>> {
   const { id: ownerId } = await requireUser();
   try {
     await service.deletePrompt(ownerId, id);
+    return { ok: true, data: null };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Takes a prompt out of the trash, for Undo and the trash page. */
+export async function restorePromptAction(
+  id: string,
+): Promise<ActionResult<null>> {
+  const { id: ownerId } = await requireUser();
+  try {
+    await service.restorePrompt(ownerId, id);
+    refresh();
+    return { ok: true, data: null };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Deletes a prompt in the trash for good. */
+export async function deletePromptForeverAction(
+  id: string,
+): Promise<ActionResult<null>> {
+  const { id: ownerId } = await requireUser();
+  try {
+    await service.deletePromptForever(ownerId, id);
     refresh();
     return { ok: true, data: null };
   } catch (error) {
@@ -132,7 +164,7 @@ export async function restoreVersionAction(
   }
 }
 
-// The two actions below end by opening another page. On success they redirect
+// The action below ends by opening another page. On success it redirects
 // instead of returning, so the destination arrives in the same response. On the
 // client the call then rejects with Next.js's redirect signal: a catch block must
 // pass it on with unstable_rethrow().
@@ -149,21 +181,4 @@ export async function duplicatePromptAction(
     return failure(error);
   }
   redirect(`/prompts/${copyId}`);
-}
-
-/**
- * Moves a prompt to the trash from its own page, then opens the library. It
- * replaces the history entry, so Back doesn't return to the deleted prompt.
- * Returns only if it fails.
- */
-export async function deletePromptAndOpenLibraryAction(
-  id: string,
-): Promise<ActionFailure> {
-  const { id: ownerId } = await requireUser();
-  try {
-    await service.deletePrompt(ownerId, id);
-  } catch (error) {
-    return failure(error);
-  }
-  redirect("/", RedirectType.replace);
 }

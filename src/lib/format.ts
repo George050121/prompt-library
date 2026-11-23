@@ -56,3 +56,8 @@ export function pluralize(
 ): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
 }
+
+/** Text cut to `max` characters with an ellipsis, for titles in toasts. */
+export function shorten(text: string, max = 60): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}

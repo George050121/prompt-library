@@ -9,6 +9,7 @@ import {
   copyTitle,
   createPrompt,
   deletePrompt,
+  deletePromptForever,
   duplicatePrompt,
   getPrompt,
   getPromptDetails,
@@ -16,11 +17,15 @@ import {
   getPromptHistory,
   InvalidReferenceError,
   listPrompts,
+  listTrash,
   PromptNotFoundError,
+  purgeExpiredTrash,
   recordPromptUse,
+  restorePrompt,
   restoreVersion,
   updatePrompt,
 } from "./service";
+import { TRASH_DAYS } from "./trash";
 
 // Runs against the test database (see vitest.config.mts). Each run creates its
 // own users, so tests don't depend on what's already there.
@@ -666,6 +671,127 @@ describe("restoreVersion", () => {
       PromptNotFoundError,
     );
     expect((await getPrompt(alice.user.id, prompt.id))?.versionCount).toBe(2);
+  });
+});
+
+describe("trash", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // Puts a prompt in the trash as if it had been deleted `days` ago.
+  async function trashedDaysAgo(days: number, title = "Old") {
+    const prompt = await createPrompt(alice.user.id, { title, body: "b" });
+    await prisma.prompt.update({
+      where: { id: prompt.id },
+      data: { deletedAt: new Date(Date.now() - days * DAY) },
+    });
+    return prompt;
+  }
+
+  it("deleting and restoring a prompt leaves updatedAt alone", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Undo me",
+      body: "b",
+    });
+
+    await deletePrompt(alice.user.id, prompt.id);
+    expect(await getPrompt(alice.user.id, prompt.id)).toBeNull();
+    await restorePrompt(alice.user.id, prompt.id);
+
+    const restored = await getPrompt(alice.user.id, prompt.id);
+    expect(restored?.updatedAt).toEqual(prompt.updatedAt);
+    expect((await list(alice.user.id)).items.map((item) => item.id)).toContain(
+      prompt.id,
+    );
+  });
+
+  it("lists the owner's trash, most recently deleted first, within 30 days", async () => {
+    const older = await trashedDaysAgo(3, "Three days");
+    const newer = await trashedDaysAgo(1, "One day");
+    const expired = await trashedDaysAgo(TRASH_DAYS + 1, "Expired");
+
+    const trash = await listTrash(alice.user.id);
+    const ids = trash.map((item) => item.id);
+
+    expect(ids.indexOf(newer.id)).toBeLessThan(ids.indexOf(older.id));
+    expect(ids).not.toContain(expired.id);
+    expect(trash.find((item) => item.id === newer.id)).toMatchObject({
+      title: "One day",
+      versionCount: 1,
+    });
+    expect((await listTrash(bob.user.id)).map((item) => item.id)).not.toContain(
+      newer.id,
+    );
+  });
+
+  it("can't restore someone else's prompt, one not in the trash, or one past 30 days", async () => {
+    const live = await createPrompt(alice.user.id, {
+      title: "Live",
+      body: "b",
+    });
+    const trashed = await trashedDaysAgo(2);
+    const expired = await trashedDaysAgo(TRASH_DAYS + 1);
+
+    for (const [ownerId, id] of [
+      [bob.user.id, trashed.id],
+      [alice.user.id, live.id],
+      [alice.user.id, expired.id],
+    ] as const) {
+      await expect(restorePrompt(ownerId, id)).rejects.toThrow(
+        PromptNotFoundError,
+      );
+    }
+  });
+
+  it("deletes a prompt in the trash forever, with its versions", async () => {
+    const trashed = await trashedDaysAgo(1);
+
+    await deletePromptForever(alice.user.id, trashed.id);
+
+    expect(
+      await prisma.prompt.findUnique({ where: { id: trashed.id } }),
+    ).toBeNull();
+    expect(
+      await prisma.promptVersion.count({ where: { promptId: trashed.id } }),
+    ).toBe(0);
+  });
+
+  it("only deletes forever what's in the owner's trash", async () => {
+    const live = await createPrompt(alice.user.id, {
+      title: "Live",
+      body: "b",
+    });
+    const trashed = await trashedDaysAgo(1);
+
+    await expect(deletePromptForever(alice.user.id, live.id)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+    await expect(deletePromptForever(bob.user.id, trashed.id)).rejects.toThrow(
+      PromptNotFoundError,
+    );
+    expect(
+      await prisma.prompt.count({
+        where: { id: { in: [live.id, trashed.id] } },
+      }),
+    ).toBe(2);
+  });
+
+  it("purges prompts that have been in the trash over 30 days", async () => {
+    const recent = await trashedDaysAgo(TRASH_DAYS - 1);
+    const expired = await trashedDaysAgo(TRASH_DAYS + 1);
+    const live = await createPrompt(alice.user.id, {
+      title: "Live",
+      body: "b",
+    });
+
+    expect(await purgeExpiredTrash()).toBeGreaterThanOrEqual(1);
+
+    const left = await prisma.prompt.findMany({
+      where: { id: { in: [recent.id, expired.id, live.id] } },
+      select: { id: true },
+    });
+    expect(left.map((row) => row.id).sort()).toEqual(
+      [recent.id, live.id].sort(),
+    );
   });
 });
 

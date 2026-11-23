@@ -2,22 +2,33 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toaster } from "@/components/ui/sonner";
 import {
-  deletePromptAndOpenLibraryAction,
+  deletePromptAction,
   duplicatePromptAction,
   recordPromptCopyAction,
+  restorePromptAction,
 } from "@/lib/prompts/actions";
 
 import { PromptActions } from "./prompt-actions";
 
 vi.mock("@/lib/prompts/actions", () => ({
   duplicatePromptAction: vi.fn(),
-  deletePromptAndOpenLibraryAction: vi.fn(),
+  deletePromptAction: vi.fn(),
+  restorePromptAction: vi.fn(),
   recordPromptCopyAction: vi.fn(),
 }));
 
+const push = vi.fn();
+const replace = vi.fn();
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push, replace }),
+}));
+
 const duplicateAction = vi.mocked(duplicatePromptAction);
-const deleteAction = vi.mocked(deletePromptAndOpenLibraryAction);
+const deleteAction = vi.mocked(deletePromptAction);
+const restoreAction = vi.mocked(restorePromptAction);
 const recordCopyAction = vi.mocked(recordPromptCopyAction);
 
 const prompt = {
@@ -34,7 +45,12 @@ beforeEach(() => {
 describe("PromptActions", () => {
   async function openMenu() {
     const user = userEvent.setup();
-    render(<PromptActions prompt={prompt} />);
+    render(
+      <>
+        <PromptActions prompt={prompt} />
+        <Toaster />
+      </>,
+    );
     await user.click(screen.getByRole("button", { name: "More actions" }));
     return { user, menu: await screen.findByRole("menu") };
   }
@@ -88,7 +104,9 @@ describe("PromptActions", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Delete this prompt?",
     });
-    expect(dialog).toHaveTextContent("“Follow-up email” moves to the trash.");
+    expect(dialog).toHaveTextContent(
+      "“Follow-up email” moves to the trash. You can restore it from there for 30 days.",
+    );
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -98,7 +116,7 @@ describe("PromptActions", () => {
     expect(deleteAction).not.toHaveBeenCalled();
   });
 
-  it("deletes after you confirm", async () => {
+  it("waits while deleting", async () => {
     deleteAction.mockReturnValue(new Promise(() => {}));
     const { user, menu } = await openMenu();
 
@@ -110,6 +128,48 @@ describe("PromptActions", () => {
     expect(
       await within(dialog).findByRole("button", { name: "Deleting…" }),
     ).toBeDisabled();
+  });
+
+  it("moves it to the trash, offers Undo and opens the library", async () => {
+    deleteAction.mockResolvedValue({ ok: true, data: null });
+    restoreAction.mockResolvedValue({ ok: true, data: null });
+    const { user, menu } = await openMenu();
+
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    expect(deleteAction).toHaveBeenCalledWith("p1");
+    expect(
+      await screen.findByText("Moved “Follow-up email” to the trash"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(restoreAction).toHaveBeenCalledWith("p1");
+    expect(
+      await screen.findByText("Restored “Follow-up email”"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(push).toHaveBeenCalledWith("/prompts/p1");
+  });
+
+  it("says so when Undo can't restore the prompt", async () => {
+    deleteAction.mockResolvedValue({ ok: true, data: null });
+    restoreAction.mockResolvedValue({ ok: false, error: "not_found" });
+    const { user, menu } = await openMenu();
+
+    await user.click(within(menu).getByRole("menuitem", { name: "Delete…" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText(
+        "Couldn't undo. The prompt is no longer in the trash.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("says so when deleting fails", async () => {

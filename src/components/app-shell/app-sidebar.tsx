@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Library, Plus, Star } from "lucide-react";
+import { BookOpen, Library, Plus, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
@@ -23,6 +23,7 @@ import {
 const libraryLinks = [
   { title: "All prompts", href: "/", icon: Library },
   { title: "Favorites", href: "/favorites", icon: Star },
+  { title: "Trash", href: "/trash", icon: Trash2 },
 ];
 
 // Folders, categories and tags are placeholders until their issues land
