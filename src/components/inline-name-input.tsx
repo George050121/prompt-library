@@ -3,22 +3,24 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 import { Input } from "@/components/ui/input";
-import { FOLDER_LIMITS } from "@/lib/folders/schemas";
 
 /**
- * A folder name typed in place in the tree, for a new folder or a rename.
+ * A name typed in place in a sidebar list, for a new folder or category, or a
+ * rename.
  * Enter or clicking away saves, Escape cancels. A name that's empty or didn't
  * change saves nothing. If saving fails, the input stays open with the reason.
  */
-export function FolderNameInput({
+export function InlineNameInput({
   label,
   defaultValue = "",
+  maxLength,
   onSubmit,
   onCancel,
 }: {
   /** The input's accessible name, such as "Name for the new folder". */
   label: string;
   defaultValue?: string;
+  maxLength: number;
   /** Saves the name. Resolves to an error message, or null once it's saved. */
   onSubmit: (name: string) => Promise<string | null>;
   onCancel: () => void;
@@ -67,7 +69,7 @@ export function FolderNameInput({
         aria-describedby={error ? errorId : undefined}
         aria-busy={pending || undefined}
         readOnly={pending}
-        maxLength={FOLDER_LIMITS.name}
+        maxLength={maxLength}
         className="h-7 bg-background px-2 text-sm"
         onChange={() => setError(null)}
         onBlur={submit}

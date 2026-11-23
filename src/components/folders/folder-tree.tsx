@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 
 import { dragData, dropData, useDragState } from "@/components/dnd/drag-state";
+import { InlineNameInput } from "@/components/inline-name-input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,7 +58,6 @@ import type { ActionFailure } from "@/lib/prompts/actions";
 import { cn } from "@/lib/utils";
 
 import { DeleteFolderDialog } from "./delete-folder-dialog";
-import { FolderNameInput } from "./folder-name-input";
 import { MoveFolderDialog } from "./move-folder-dialog";
 
 const OFFLINE = "Check your connection and try again.";
@@ -88,7 +88,12 @@ function NewFolderRow({
   return (
     <li className="flex items-start gap-0.5 pr-1" style={folderIndent(depth)}>
       <span className="mt-1.5 size-5 shrink-0" aria-hidden />
-      <FolderNameInput label={label} onSubmit={onSubmit} onCancel={onCancel} />
+      <InlineNameInput
+        label={label}
+        maxLength={FOLDER_LIMITS.name}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
     </li>
   );
 }
@@ -559,8 +564,9 @@ function FolderItem({
           <span className="size-5 shrink-0" aria-hidden />
         )}
         {renaming ? (
-          <FolderNameInput
+          <InlineNameInput
             label={`New name for “${node.name}”`}
+            maxLength={FOLDER_LIMITS.name}
             defaultValue={node.name}
             onSubmit={(name) => tree.rename(node.id, name)}
             onCancel={tree.stopEditing}
