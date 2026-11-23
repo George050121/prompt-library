@@ -50,3 +50,10 @@ next-env.d.ts
 
 # claude code (personal settings)
 .claude/settings.local.json
+
+# iCloud Drive conflict copies such as "redirects 2.ts" or "workflows 2/".
+# They appear when the project sits in an iCloud-synced folder (like Desktop).
+* [0-9].*
+* [0-9]
+* [0-9][0-9].*
+* [0-9][0-9]

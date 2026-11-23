@@ -69,7 +69,9 @@ Local development uses Postgres 17 in Docker, defined in [`compose.yaml`](compos
 - **Prisma config:** [`prisma7.config.ts`](prisma7.config.ts). Prisma 7.10 looks for this file name first. It loads `.env.local`, then `.env`.
 - **Using the database in code:** import `prisma` from `@/lib/db`. It's server-only and reuses one connection pool across hot reloads.
 - **Generated client:** written to `src/generated/prisma` (git-ignored) by `npm install` or `npm run db:generate`.
-- **Seed data:** [`prisma/seed.ts`](prisma/seed.ts), run with `npm run db:seed`. Sample prompts come in PRO-6.
+- **Sample data:** `npm run db:seed` fills one user's library with about 20 realistic prompts. The data is in [`prisma/seed-data.ts`](prisma/seed-data.ts) and the script in [`prisma/seed.ts`](prisma/seed.ts). You get nested folders, the six default categories, tags, `{{variables}}` with and without defaults, version histories, favorites, optimization runs and one prompt in the trash.
+  - **Whose library:** the user in `SEED_USER_EMAIL` if it's set, otherwise the only user in the database (you, after signing in once), otherwise a new "Demo User" (`demo@prompt-library.test`, which can't sign in).
+  - **Safe to run again:** it only adds what's missing and never overwrites your edits. Existing folders, categories and tags with the same names are reused.
 - **Start over:** `npm run db:reset` drops every table, reapplies all migrations and runs the seed. **It deletes all data. Only use it on your local database.** To also delete the Docker volume, run `docker compose down -v`.
 
 ## Data model
@@ -131,7 +133,7 @@ erDiagram
 | `npm run db:migrate`   | Create and apply a migration from schema changes (development) |
 | `npm run db:deploy`    | Apply existing migrations without prompts (production, CI)     |
 | `npm run db:reset`     | Delete all local data, reapply migrations, run the seed        |
-| `npm run db:seed`      | Run the seed script                                            |
+| `npm run db:seed`      | Add sample prompts, folders, categories and tags               |
 | `npm run db:studio`    | Open Prisma Studio to browse and edit data                     |
 | `npm run db:generate`  | Regenerate the Prisma client                                   |
 
@@ -152,8 +154,9 @@ erDiagram
 3. Typecheck
 4. Unit tests
 5. Database migrations
-6. Production build
-7. End-to-end tests
+6. Sample data (seeded twice, to prove it's safe to rerun)
+7. Production build
+8. End-to-end tests
 
 The env values in the workflow are test-only placeholders, not secrets.
 

@@ -69,6 +69,13 @@ jobs:
       - name: Apply database migrations
         run: npm run db:deploy
 
+      # Seeds a Demo User on the fresh database, twice, to catch schema changes
+      # that break the seed and to prove it's safe to run again.
+      - name: Seed sample data
+        run: |
+          npm run db:seed
+          npm run db:seed
+
       - name: Build
         run: npm run build
 
