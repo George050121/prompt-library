@@ -12,13 +12,14 @@ const PAGE_SIZE = 24;
 
 /**
  * A page of the signed-in user's prompts as a grid or list, with paging: the
- * whole library, one folder's prompts, or the prompts in no folder. Reads the
- * session, so it must sit inside <Suspense>.
+ * whole library, one folder's or category's prompts, or the prompts in no
+ * folder. Reads the session, so it must sit inside <Suspense>.
  */
 export async function PromptLibrary({
   params,
   folderId,
   folderIds,
+  categoryId,
   path = "/",
   controls,
   empty,
@@ -28,6 +29,8 @@ export async function PromptLibrary({
   folderId?: string | null;
   /** Only prompts in these folders, such as a folder and its subfolders. */
   folderIds?: string[];
+  /** Only this category's prompts. */
+  categoryId?: string;
   /** The page's path, for the view and paging links. */
   path?: string;
   /** More controls, shown before the grid and list switch. */
@@ -41,6 +44,7 @@ export async function PromptLibrary({
       pageSize: PAGE_SIZE,
       ...(folderId !== undefined && { folderId }),
       ...(folderIds && { folderIds }),
+      ...(categoryId && { categoryId }),
     }),
     // Folders, categories and tags for each prompt's menu and the list's actions.
     getMyPromptFormOptions(),

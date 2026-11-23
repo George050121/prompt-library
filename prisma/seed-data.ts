@@ -1,6 +1,8 @@
 // Sample library used by prisma/seed.ts. Keys are stable, so re-running the seed
 // finds the same records instead of creating duplicates.
 
+import { DEFAULT_CATEGORIES } from "../src/lib/categories/defaults";
+
 export type SeedCategory = { name: string; color: string };
 
 export type SeedFolder = { key: string; name: string; parent?: string };
@@ -41,15 +43,8 @@ export type SeedPrompt = {
   optimizations?: SeedOptimization[];
 };
 
-// The default categories planned for new users (PRO-22).
-export const categories: SeedCategory[] = [
-  { name: "Writing", color: "blue" },
-  { name: "Coding", color: "violet" },
-  { name: "Marketing", color: "amber" },
-  { name: "Research", color: "emerald" },
-  { name: "Image generation", color: "pink" },
-  { name: "Other", color: "gray" },
-];
+// The default categories every new user gets (PRO-22).
+export const categories: SeedCategory[] = DEFAULT_CATEGORIES;
 
 export const tags = [
   "email",
