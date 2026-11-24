@@ -1,4 +1,4 @@
-import { FunnelX, Library, Plus } from "lucide-react";
+import { FunnelX, Library, Plus, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -10,6 +10,7 @@ import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { buttonVariants } from "@/components/ui/button";
 import { findFolderPath, treeIds } from "@/lib/folder-tree";
 import { getMyFolderTree } from "@/lib/folders/queries";
+import { shorten } from "@/lib/format";
 import {
   filterQuery,
   hasFilters,
@@ -18,6 +19,7 @@ import {
   NO_FILTERS,
   parseLibraryFilters,
   parseLibraryParams,
+  parseLibrarySearch,
 } from "@/lib/library-params";
 import { getMyPromptFormOptions } from "@/lib/prompts/queries";
 
@@ -27,7 +29,8 @@ export default function LibraryPage({ searchParams }: PageProps<"/">) {
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold tracking-tight">All prompts</h1>
-      {/* Reads the session and the URL, so it streams in behind a Suspense boundary. */}
+      {/* Reads the session and the URL (the search and filters), so it streams
+          in behind a Suspense boundary. */}
       <Suspense fallback={<LibrarySkeleton />}>
         <AllPrompts searchParams={searchParams} />
       </Suspense>
@@ -56,8 +59,17 @@ async function AllPrompts({
   // "Include subfolders" only means something for a folder that has some.
   const subfolders =
     requested.subfolders && folder !== undefined && folder.children.length > 0;
-  const params = { ...requested, subfolders, filters };
-  const filtered = hasFilters(filters);
+  const search = parseLibrarySearch(query);
+  const params = { ...requested, subfolders, filters, search };
+  const narrowed = hasFilters(filters);
+  const clearFilters = libraryHref({
+    ...params,
+    page: 1,
+    subfolders: false,
+    filters: NO_FILTERS,
+  });
+  const clearSearch = libraryHref({ ...params, page: 1, search: undefined });
+  const outline = buttonVariants({ variant: "outline" });
 
   return (
     <PromptLibrary
@@ -66,7 +78,8 @@ async function AllPrompts({
         filters,
         subfolders && folder ? treeIds([folder]) : undefined,
       )}
-      filtered={filtered}
+      search={search}
+      filtered={narrowed || search !== undefined}
       toolbar={
         <LibraryFilterBar
           params={params}
@@ -76,21 +89,38 @@ async function AllPrompts({
         />
       }
       empty={
-        filtered ? (
+        search !== undefined ? (
+          <EmptyState
+            icon={SearchX}
+            title={
+              narrowed
+                ? `No prompts match “${shorten(search)}” with these filters`
+                : `No prompts match “${shorten(search)}”`
+            }
+            description={
+              narrowed
+                ? "Try other words, or clear the filters to search the whole library."
+                : "Check the spelling, or try other words."
+            }
+          >
+            <div className="flex flex-wrap justify-center gap-2">
+              {narrowed ? (
+                <Link href={clearFilters} className={outline}>
+                  Clear filters
+                </Link>
+              ) : null}
+              <Link href={clearSearch} className={outline}>
+                Clear search
+              </Link>
+            </div>
+          </EmptyState>
+        ) : narrowed ? (
           <EmptyState
             icon={FunnelX}
             title="No prompts match these filters"
             description="Try removing a filter, or clear them all."
           >
-            <Link
-              href={libraryHref({
-                ...params,
-                page: 1,
-                subfolders: false,
-                filters: NO_FILTERS,
-              })}
-              className={buttonVariants({ variant: "outline" })}
-            >
+            <Link href={clearFilters} className={outline}>
               Clear filters
             </Link>
           </EmptyState>

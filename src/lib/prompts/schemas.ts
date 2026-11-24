@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { MAX_SEARCH_LENGTH } from "@/lib/search";
 import { tagNameSchema } from "@/lib/tags/names";
 
 // Validation for prompt input. Shared by the server actions and, later, the
@@ -123,8 +124,8 @@ export const addTagToPromptsSchema = z.object({ ids: promptIds, tagId: id });
 
 export const promptIdsSchema = z.object({ ids: promptIds });
 
-// Sorting and filtering for the library list. Later issues add more sorts (PRO-27)
-// and search (PRO-25).
+// Sorting, filtering and searching the library list. A later issue adds more
+// sorts (PRO-27).
 export const PROMPT_SORTS = ["updated", "created", "title"] as const;
 export type PromptSort = (typeof PROMPT_SORTS)[number];
 
@@ -142,6 +143,8 @@ export const listPromptsSchema = z.object({
   tagIds: z.array(id).max(100).optional(),
   tagMatch: z.enum(["any", "all"]).default("any"),
   favoritesOnly: z.boolean().optional(),
+  // Words to search for. Results come best match first, whatever the sort.
+  search: z.string().trim().max(MAX_SEARCH_LENGTH).optional(),
 });
 
 export type ListPromptsInput = z.input<typeof listPromptsSchema>;

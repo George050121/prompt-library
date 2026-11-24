@@ -6,15 +6,19 @@ import { useState } from "react";
 
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { PromptFormOptions } from "@/lib/prompts/form-values";
-import type { PromptDTO } from "@/lib/prompts/service";
+import type { PromptListItem } from "@/lib/prompts/service";
+import { resultPreview } from "@/lib/search";
 import { toggleSelection } from "@/lib/selection";
 
 import { BulkActionsBar } from "./bulk-actions-bar";
 import { CopyButton } from "./copy-button";
+import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ");
 
 const checkboxClass =
   "size-4 shrink-0 cursor-pointer rounded accent-primary select-none";
@@ -25,14 +29,16 @@ const checkboxClass =
  * button and "…" menu after it, all above the stretched link, since a link
  * can't contain other controls. Checking rows (Shift-click checks a
  * range) brings up a bar of actions for them. Rows can be dragged onto a
- * sidebar folder; dragging a checked row takes all the checked ones.
+ * sidebar folder; dragging a checked row takes all the checked ones. A search
+ * result highlights the words that matched, and its second line shows the
+ * part of the prompt where they are.
  */
 export function PromptList({
   prompts,
   now,
   options,
 }: {
-  prompts: PromptDTO[];
+  prompts: PromptListItem[];
   now: Date;
   /** The user's folders, categories and tags, for the actions. */
   options: PromptFormOptions;
@@ -82,6 +88,10 @@ export function PromptList({
       <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {prompts.map((prompt, index) => {
           const isSelected = selected.has(prompt.id);
+          const matches = prompt.matches ? new Set(prompt.matches) : undefined;
+          // Close to the match, so it shows in a narrow row.
+          const snippet =
+            matches && resultPreview(prompt, matches, { context: 24 });
           // Dragging a selected row takes the whole selection with it.
           const dragged = isSelected ? chosen : [prompt];
           return (
@@ -111,7 +121,7 @@ export function PromptList({
                         data-card-link
                         className="truncate font-medium outline-none after:absolute after:inset-0"
                       >
-                        {prompt.title}
+                        <Highlight text={prompt.title} matches={matches} />
                       </Link>
                       {prompt.isFavorite ? (
                         <span className="shrink-0" title="Favorite">
@@ -124,11 +134,16 @@ export function PromptList({
                       ) : null}
                     </div>
                     <p className="truncate text-sm text-muted-foreground">
-                      {firstLine(prompt.body)}
+                      <Highlight
+                        text={
+                          snippet ? oneLine(snippet) : firstLine(prompt.body)
+                        }
+                        matches={matches}
+                      />
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground md:flex-nowrap md:justify-end">
-                    <TagList tags={prompt.tags} max={2} />
+                    <TagList tags={prompt.tags} max={2} matches={matches} />
                     {prompt.category ? (
                       <CategoryBadge category={prompt.category} />
                     ) : null}

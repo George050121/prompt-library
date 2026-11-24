@@ -5,7 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { categoryStyle } from "@/lib/category-colors";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import type { PromptDTO } from "@/lib/prompts/service";
+import { highlightParts } from "@/lib/search";
 import { cn } from "@/lib/utils";
+
+import { Highlight } from "./highlight";
 
 // Small pieces of prompt metadata shared by the card and list views.
 
@@ -45,21 +48,33 @@ export function FolderLabel({
   );
 }
 
-/** Tag chips, showing at most `max` and a "+N" for the rest. */
+const tagMatches = (name: string, matches: ReadonlySet<string>) =>
+  highlightParts(name, matches).some((part) => part.match);
+
 /**
- * A prompt's tags as chips, each linking to the prompts with that tag. On a
- * card or row, the chips sit above its stretched title link (`relative`), so
- * they can be clicked on their own.
+ * A prompt's tags as chips, showing at most `max` and a "+N" for the rest,
+ * each linking to the prompts with that tag. On a card or row, the chips sit
+ * above its stretched title link (`relative`), so they can be clicked on their
+ * own. On a search result, the tags that match come first, highlighted.
  */
 export function TagList({
   tags,
   max = 3,
+  matches,
 }: {
   tags: PromptDTO["tags"];
   max?: number;
+  /** A search result's matching words. */
+  matches?: ReadonlySet<string>;
 }) {
   if (tags.length === 0) return null;
-  const shown = tags.slice(0, max);
+  const ordered = matches?.size
+    ? [
+        ...tags.filter((tag) => tagMatches(tag.name, matches)),
+        ...tags.filter((tag) => !tagMatches(tag.name, matches)),
+      ]
+    : tags;
+  const shown = ordered.slice(0, max);
   const hidden = tags.length - shown.length;
   return (
     <ul className="flex flex-wrap gap-1" aria-label="Tags">
@@ -70,7 +85,10 @@ export function TagList({
             className="relative font-normal outline-none hover:bg-secondary/70 focus-visible:ring-[3px]"
             render={<Link href={`/tags/${tag.id}`} />}
           >
-            #{tag.name}
+            {/* One piece, so the badge's gap doesn't split the "#" off. */}
+            <span>
+              #<Highlight text={tag.name} matches={matches} />
+            </span>
           </Badge>
         </li>
       ))}
@@ -79,7 +97,7 @@ export function TagList({
           <Badge
             variant="outline"
             className="font-normal"
-            title={tags
+            title={ordered
               .slice(max)
               .map((tag) => `#${tag.name}`)
               .join(" ")}

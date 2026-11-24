@@ -4,9 +4,11 @@ import Link from "next/link";
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { FolderOption } from "@/lib/folder-tree";
 import { excerpt } from "@/lib/format";
-import type { PromptDTO } from "@/lib/prompts/service";
+import type { PromptListItem } from "@/lib/prompts/service";
+import { resultPreview } from "@/lib/search";
 
 import { CopyButton } from "./copy-button";
+import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 
@@ -15,17 +17,22 @@ import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
  * link is stretched over it) and can be dragged onto a sidebar folder. Its tag
  * chips link to their tags, and a copy button and "…" menu sit in its top
  * corner, all above the stretched link, since a link can't contain others.
+ * A search result highlights the words that matched, and previews the part of
+ * the prompt where they are.
  */
 export function PromptCard({
   prompt,
   now,
   folders,
 }: {
-  prompt: PromptDTO;
+  prompt: PromptListItem;
   now: Date;
   /** The user's folders, for "Move to…". */
   folders: FolderOption[];
 }) {
+  const matches = prompt.matches ? new Set(prompt.matches) : undefined;
+  const preview =
+    (matches && resultPreview(prompt, matches)) ?? excerpt(prompt.body);
   return (
     <DraggablePrompt
       id={prompt.id}
@@ -48,7 +55,7 @@ export function PromptCard({
               data-card-link
               className="outline-none after:absolute after:inset-0 after:rounded-xl"
             >
-              {prompt.title}
+              <Highlight text={prompt.title} matches={matches} />
             </Link>
           </h3>
           {prompt.isFavorite ? (
@@ -63,11 +70,11 @@ export function PromptCard({
         </div>
 
         <p className="line-clamp-3 text-sm whitespace-pre-line text-muted-foreground">
-          {excerpt(prompt.body)}
+          <Highlight text={preview} matches={matches} />
         </p>
 
         <div className="mt-auto space-y-2">
-          <TagList tags={prompt.tags} />
+          <TagList tags={prompt.tags} matches={matches} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             {prompt.category ? (
               <CategoryBadge category={prompt.category} />

@@ -10,6 +10,7 @@ import {
   NO_FILTERS,
   parseLibraryFilters,
   parseLibraryParams,
+  parseLibrarySearch,
 } from "./library-params";
 
 describe("parseLibraryParams", () => {
@@ -261,5 +262,39 @@ describe("libraryHref with filters", () => {
       }),
     );
     expect(parseLibraryFilters(searchParams)).toEqual(filters);
+  });
+});
+
+describe("the library's search", () => {
+  it("reads ?q=, tidied up", () => {
+    expect(parseLibrarySearch({ q: "  follow-up   email " })).toBe(
+      "follow-up email",
+    );
+    expect(parseLibrarySearch({ q: ["first", "second"] })).toBe("first");
+    expect(parseLibrarySearch({ q: "   " })).toBeUndefined();
+    expect(parseLibrarySearch({})).toBeUndefined();
+  });
+
+  it("goes first in links, and keeps the filters, view and page", () => {
+    expect(
+      libraryHref({
+        view: "list",
+        page: 2,
+        subfolders: false,
+        filters: { ...NO_FILTERS, favorites: true },
+        search: "follow-up email",
+      }),
+    ).toBe("/?q=follow-up+email&favorites=1&view=list&page=2");
+  });
+
+  it("is read back as it was written", () => {
+    const href = libraryHref({
+      view: "grid",
+      page: 1,
+      subfolders: false,
+      search: "a&b = c?",
+    });
+    const query = Object.fromEntries(new URL(href, "http://x").searchParams);
+    expect(parseLibrarySearch(query)).toBe("a&b = c?");
   });
 });

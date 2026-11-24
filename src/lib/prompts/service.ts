@@ -7,6 +7,7 @@ import {
   folderOptions,
   folderTrail,
 } from "@/lib/folder-tree";
+import { searchWords } from "@/lib/search";
 import { tagIdsForNames } from "@/lib/tags/service";
 
 import type { PromptFormOptions } from "./form-values";
@@ -597,22 +598,32 @@ const orderBy: Record<PromptSort, Prisma.PromptOrderByWithRelationInput[]> = {
   title: [{ title: "asc" }, { id: "asc" }],
 };
 
+/** A prompt in a list. Search results also say which of its words matched. */
+export type PromptListItem = PromptDTO & {
+  /**
+   * On a search result, the words in the prompt (title, tags, description or
+   * body) that match the search, lowercased, for highlighting.
+   */
+  matches?: string[];
+};
+
 export type PromptPage = {
-  items: PromptDTO[];
+  items: PromptListItem[];
   total: number;
   page: number;
   pageSize: number;
   hasMore: boolean;
 };
 
-/** A page of the owner's prompts (not in the trash), filtered and sorted. */
+/**
+ * A page of the owner's prompts (not in the trash), filtered and sorted, or
+ * with a search, the best matches first.
+ */
 export async function listPrompts(
   ownerId: string,
   params: ListPromptsParams,
 ): Promise<PromptPage> {
-  const where: Prisma.PromptWhereInput = {
-    ownerId,
-    deletedAt: null,
+  const filters: Prisma.PromptWhereInput = {
     ...(params.folderId !== undefined && { folderId: params.folderId }),
     ...(params.folderIds && { folderId: { in: params.folderIds } }),
     ...(params.categoryId !== undefined && { categoryId: params.categoryId }),
@@ -622,6 +633,19 @@ export async function listPrompts(
         : { tags: { some: { tagId: { in: params.tagIds } } } })),
     ...(params.favoritesOnly && { isFavorite: true }),
   };
+  const where: Prisma.PromptWhereInput = {
+    ownerId,
+    deletedAt: null,
+    ...filters,
+  };
+
+  const words = searchWords(params.search ?? "");
+  if (words.length > 0) {
+    return searchPrompts(ownerId, params, words, {
+      where,
+      filtered: Object.keys(filters).length > 0,
+    });
+  }
 
   // Two independent queries rather than a batched $transaction: with the pg
   // adapter a batch sends both over one connection at once, which pg warns about.
@@ -639,6 +663,128 @@ export async function listPrompts(
 
   return {
     items: rows.map(toDTO),
+    total,
+    page: params.page,
+    pageSize: params.pageSize,
+    hasMore: params.page * params.pageSize < total,
+  };
+}
+
+/**
+ * A search as SQL: a WITH clause that ends in `query`, a row with two
+ * tsqueries. `every_word` matches prompts that have every word of the search,
+ * `any_word` the words that match any of them, for highlighting.
+ *
+ * Each word is looked for as a prefix, since it may still be being typed, both
+ * as its english stem ("emails" finds "email") and as written ("runn" finds
+ * "running"). Prompts are indexed the same two ways; see the full_text_search
+ * migration. Common words such as "the" and "of" are left out, unless the
+ * search is nothing but those.
+ *
+ * The tsqueries are built from text, so only lexemes go into that text, and
+ * those are letters and digits: `words` come from searchWords.
+ */
+function searchQuery(words: string[]): Prisma.Sql {
+  return Prisma.sql`
+    WITH word AS (
+      SELECT ord,
+        to_tsvector('english', w) AS stems,
+        to_tsvector('simple', w) AS written
+      FROM unnest(${words}::text[]) WITH ORDINALITY AS t(w, ord)
+    ),
+    kept AS (
+      SELECT ord, stems || written AS lexemes
+      FROM word
+      WHERE written <> ''::tsvector
+        AND (stems <> ''::tsvector
+          OR NOT EXISTS (SELECT 1 FROM word WHERE stems <> ''::tsvector))
+    ),
+    term AS (
+      SELECT ord,
+        '(' || string_agg(DISTINCT quote_literal(l.lexeme) || ':*', ' | ') || ')'
+          AS term
+      FROM kept, unnest(kept.lexemes) AS l(lexeme)
+      GROUP BY ord
+    ),
+    query AS (
+      SELECT string_agg(term, ' & ' ORDER BY ord)::tsquery AS every_word,
+        string_agg(term, ' | ' ORDER BY ord)::tsquery AS any_word
+      FROM term
+    )`;
+}
+
+/**
+ * A page of the owner's prompts that match a search, best match first: by
+ * rank (title matches count most, then tags and description, then body), then
+ * the most recently updated.
+ */
+async function searchPrompts(
+  ownerId: string,
+  params: ListPromptsParams,
+  words: string[],
+  { where, filtered }: { where: Prisma.PromptWhereInput; filtered: boolean },
+): Promise<PromptPage> {
+  const emptyPage = {
+    items: [],
+    total: 0,
+    page: params.page,
+    pageSize: params.pageSize,
+    hasMore: false,
+  };
+  // With filters, search only the prompts they leave. Prisma writes that
+  // query, so each filter is written once, for searching or not.
+  const ids = filtered
+    ? (await prisma.prompt.findMany({ where, select: { id: true } })).map(
+        (row) => row.id,
+      )
+    : undefined;
+  if (ids?.length === 0) return emptyPage;
+
+  const query = searchQuery(words);
+  const matching = Prisma.sql`
+    p."ownerId" = ${ownerId} AND p."deletedAt" IS NULL
+    AND p."searchVector" @@ query.every_word
+    ${ids ? Prisma.sql`AND p."id" = ANY(${ids}::text[])` : Prisma.empty}`;
+
+  const [hits, counted] = await Promise.all([
+    prisma.$queryRaw<{ id: string; matches: string[] }[]>`
+      ${query},
+      hit AS (
+        SELECT p."id", p."searchVector", p."updatedAt",
+          ts_rank(p."searchVector", query.every_word, 1) AS rank
+        FROM "Prompt" p, query
+        WHERE ${matching}
+        ORDER BY rank DESC, p."updatedAt" DESC, p."id" DESC
+        LIMIT ${params.pageSize} OFFSET ${(params.page - 1) * params.pageSize}
+      )
+      SELECT hit."id",
+        -- The prompt's words that match: each indexed word (or stem) that,
+        -- stemmed or as written, starts with one of the search's.
+        ARRAY(
+          SELECT DISTINCT l.lexeme
+          FROM unnest(hit."searchVector") AS l(lexeme)
+          WHERE (to_tsvector('english', l.lexeme) || to_tsvector('simple', l.lexeme))
+            @@ query.any_word
+        ) AS matches
+      FROM hit, query
+      ORDER BY hit.rank DESC, hit."updatedAt" DESC, hit."id" DESC`,
+    prisma.$queryRaw<{ total: number }[]>`
+      ${query}
+      SELECT count(*)::int AS total FROM "Prompt" p, query WHERE ${matching}`,
+  ]);
+  const total = counted[0]?.total ?? 0;
+  if (hits.length === 0) return { ...emptyPage, total };
+
+  const rows = await prisma.prompt.findMany({
+    where: { ownerId, id: { in: hits.map((hit) => hit.id) } },
+    include: promptInclude,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return {
+    items: hits.flatMap(({ id, matches }) => {
+      const row = byId.get(id);
+      return row ? [{ ...toDTO(row), matches }] : [];
+    }),
     total,
     page: params.page,
     pageSize: params.pageSize,
