@@ -298,3 +298,49 @@ describe("the library's search", () => {
     expect(parseLibrarySearch(query)).toBe("a&b = c?");
   });
 });
+
+describe("the sort", () => {
+  it("reads ?sort=, leaving out one that doesn't exist", () => {
+    expect(parseLibraryParams({ sort: "most-used" }).sort).toBe("most-used");
+    expect(parseLibraryParams({ sort: ["title", "created"] }).sort).toBe(
+      "title",
+    );
+    expect(parseLibraryParams({ sort: "oldest" })).not.toHaveProperty("sort");
+    expect(parseLibraryParams({})).not.toHaveProperty("sort");
+  });
+
+  it("goes in links whenever there's one, even the default", () => {
+    expect(
+      libraryHref({
+        sort: "updated",
+        view: "grid",
+        page: 1,
+        subfolders: false,
+      }),
+    ).toBe("/?sort=updated");
+    expect(
+      libraryHref({
+        sort: "recently-used",
+        view: "list",
+        page: 2,
+        subfolders: false,
+        filters: { ...NO_FILTERS, favorites: true },
+        search: "email",
+      }),
+    ).toBe("/?q=email&favorites=1&sort=recently-used&view=list&page=2");
+  });
+
+  it("is read back as it was written", () => {
+    const href = libraryHref(
+      { sort: "most-used", view: "list", page: 1, subfolders: true },
+      "/folders/f1",
+    );
+    const query = Object.fromEntries(new URL(href, "http://x").searchParams);
+    expect(parseLibraryParams(query)).toEqual({
+      sort: "most-used",
+      view: "list",
+      page: 1,
+      subfolders: true,
+    });
+  });
+});

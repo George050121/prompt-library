@@ -11,6 +11,7 @@ import {
   createPromptSchema,
   type FieldErrors,
   fieldErrorsFrom,
+  isPromptSort,
   movePromptsSchema,
   promptIdsSchema,
   setPromptsCategorySchema,
@@ -168,6 +169,26 @@ export async function setPromptFavoriteAction(
   } catch (error) {
     return failure(error);
   }
+}
+
+/**
+ * Remembers how the user sorted a list of prompts, so lists opened without a
+ * sort in the URL use it. The list itself goes by its URL, so nothing needs
+ * to refresh.
+ */
+export async function setLibrarySortAction(
+  sort: string,
+): Promise<ActionResult<null>> {
+  const { id: userId } = await requireUser();
+  if (!isPromptSort(sort)) {
+    return {
+      ok: false,
+      error: "invalid",
+      fieldErrors: { sort: ["Choose one of the sorts."] },
+    };
+  }
+  await service.setLibrarySort(userId, sort);
+  return { ok: true, data: null };
 }
 
 /**

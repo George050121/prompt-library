@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { recordPromptCopyAction } from "@/lib/prompts/actions";
+import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptDTO } from "@/lib/prompts/service";
 
 import { Pagination, ViewToggle } from "./library-controls";
@@ -165,6 +166,56 @@ describe("PromptCard", () => {
   });
 });
 
+describe("a card under each sort", () => {
+  const detail = (sort: PromptSort, overrides: Partial<PromptDTO> = {}) => {
+    render(
+      <PromptCard
+        prompt={makePrompt(overrides)}
+        sort={sort}
+        now={now}
+        folders={options.folders}
+      />,
+    );
+    return card()!;
+  };
+
+  it("shows when it was updated, also when sorted by title", () => {
+    expect(detail("title")).toHaveTextContent("3 days ago");
+  });
+
+  it("shows when it was created", () => {
+    expect(detail("created")).toHaveTextContent("Created last week");
+    expect(screen.getByText("Created last week")).toHaveAttribute(
+      "dateTime",
+      "2026-11-12T12:00:00.000Z",
+    );
+  });
+
+  it("shows how often it was used", () => {
+    const lastUsedAt = new Date(now.getTime() - 2 * DAY);
+    expect(detail("most-used", { lastUsedAt })).toHaveTextContent(
+      "Used 14 times",
+    );
+    expect(screen.getByText("Used 14 times")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/^Last used Nov 20, 2026/),
+    );
+  });
+
+  it("shows when it was used last", () => {
+    const lastUsedAt = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+    expect(detail("recently-used", { lastUsedAt })).toHaveTextContent(
+      "Used 2 hours ago",
+    );
+  });
+
+  it("says when it hasn't been used", () => {
+    expect(
+      detail("recently-used", { usageCount: 0, lastUsedAt: null }),
+    ).toHaveTextContent("Not used yet");
+  });
+});
+
 describe("PromptList", () => {
   it("renders one linked row per prompt, with the first line of each prompt", () => {
     render(
@@ -204,6 +255,27 @@ describe("PromptList", () => {
       "Copy “Follow-up email after a meeting”",
       "Copy “Debug an error”",
     ]);
+  });
+
+  it("ends each row with what the sort goes by", () => {
+    render(
+      <PromptList
+        prompts={[
+          makePrompt(),
+          makePrompt({ id: "p2", title: "Debug an error", usageCount: 0 }),
+        ]}
+        sort="most-used"
+        now={now}
+        options={options}
+      />,
+    );
+    const rows = screen
+      .getAllByRole("listitem")
+      .filter((item) =>
+        within(item).queryByRole("checkbox", { name: /^Select/ }),
+      );
+    expect(rows[0]).toHaveTextContent("Used 14 times");
+    expect(rows[1]).toHaveTextContent("Not used yet");
   });
 });
 

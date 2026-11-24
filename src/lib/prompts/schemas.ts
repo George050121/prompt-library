@@ -124,15 +124,27 @@ export const addTagToPromptsSchema = z.object({ ids: promptIds, tagId: id });
 
 export const promptIdsSchema = z.object({ ids: promptIds });
 
-// Sorting, filtering and searching the library list. A later issue adds more
-// sorts (PRO-27).
-export const PROMPT_SORTS = ["updated", "created", "title"] as const;
+// Sorting, filtering and searching the library list. "most-used" and
+// "recently-used" go by a prompt's uses: its copies, and later its test runs.
+export const PROMPT_SORTS = [
+  "updated",
+  "created",
+  "title",
+  "most-used",
+  "recently-used",
+] as const;
 export type PromptSort = (typeof PROMPT_SORTS)[number];
+
+/** The sort for a user who hasn't chosen one. */
+export const DEFAULT_PROMPT_SORT: PromptSort = "updated";
+
+export const isPromptSort = (value: unknown): value is PromptSort =>
+  PROMPT_SORTS.includes(value as PromptSort);
 
 export const listPromptsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(24),
-  sort: z.enum(PROMPT_SORTS).default("updated"),
+  sort: z.enum(PROMPT_SORTS).default(DEFAULT_PROMPT_SORT),
   // A folder ID, or null for prompts that aren't in any folder.
   folderId: id.nullable().optional(),
   // Prompts in any of these folders: a folder and its subfolders.

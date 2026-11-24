@@ -13,6 +13,7 @@ import { tagIdsForNames } from "@/lib/tags/service";
 import type { PromptFormOptions } from "./form-values";
 import {
   type CreatePromptInput,
+  isPromptSort,
   type ListPromptsParams,
   PROMPT_LIMITS,
   type PromptSort,
@@ -572,7 +573,8 @@ export async function purgeExpiredTrash(
 }
 
 /**
- * Counts a copy of a prompt: one more use, and the time of it. Copying isn't
+ * Counts a use of a prompt (a copy, and later a test run): one more use, and
+ * the time of it, for the "Most used" and "Recently used" sorts. Using isn't
  * editing, so this leaves updatedAt alone and the prompt keeps its place in
  * the "Last updated" sort. That's why it's raw SQL: Prisma sets an @updatedAt
  * field on every update.
@@ -609,11 +611,49 @@ export async function setPromptFavorite(
   if (count === 0) throw new PromptNotFoundError();
 }
 
+const lastUsed = { lastUsedAt: { sort: "desc", nulls: "last" } } as const;
+
+// Each sort ends in the ID, so prompts that tie keep their order from page to
+// page. Prompts that were never used come after the others in the usage sorts,
+// most recently updated first.
 const orderBy: Record<PromptSort, Prisma.PromptOrderByWithRelationInput[]> = {
   updated: [{ updatedAt: "desc" }, { id: "desc" }],
   created: [{ createdAt: "desc" }, { id: "desc" }],
   title: [{ title: "asc" }, { id: "asc" }],
+  // Among prompts used as often, the one used last comes first.
+  "most-used": [
+    { usageCount: "desc" },
+    lastUsed,
+    { updatedAt: "desc" },
+    { id: "desc" },
+  ],
+  "recently-used": [lastUsed, { updatedAt: "desc" }, { id: "desc" }],
 };
+
+/**
+ * The sort the user chose last for their prompt lists, or undefined if they
+ * haven't chosen one (or it's a sort that no longer exists).
+ */
+export async function getLibrarySort(
+  userId: string,
+): Promise<PromptSort | undefined> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { librarySort: true },
+  });
+  return isPromptSort(user?.librarySort) ? user.librarySort : undefined;
+}
+
+/** Remembers the sort the user chose, for lists opened without one. */
+export async function setLibrarySort(
+  userId: string,
+  sort: PromptSort,
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { librarySort: sort },
+  });
+}
 
 /** A prompt in a list. Search results also say which of its words matched. */
 export type PromptListItem = PromptDTO & {
@@ -634,7 +674,7 @@ export type PromptPage = {
 
 /**
  * A page of the owner's prompts (not in the trash), filtered and sorted, or
- * with a search, the best matches first.
+ * with a search, the best matches first whatever the sort.
  */
 export async function listPrompts(
   ownerId: string,

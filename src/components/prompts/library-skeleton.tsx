@@ -6,7 +6,10 @@ export function LibrarySkeleton() {
     <div className="space-y-4" aria-busy="true" aria-label="Loading prompts">
       <div className="flex items-center justify-between">
         <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-8 w-36 rounded-lg" />
+        <div className="flex gap-2">
+          <Skeleton className="h-8 w-36 rounded-lg" />
+          <Skeleton className="h-8 w-36 rounded-lg" />
+        </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }, (_, i) => (
