@@ -592,6 +592,23 @@ export async function recordPromptUse(
   if (count === 0) throw new PromptNotFoundError();
 }
 
+/**
+ * Stars or unstars a prompt (not in the trash). Starring isn't editing, so
+ * like copying, this leaves updatedAt alone and the prompt keeps its place in
+ * the "Last updated" sort.
+ */
+export async function setPromptFavorite(
+  ownerId: string,
+  id: string,
+  isFavorite: boolean,
+): Promise<void> {
+  const count = await prisma.$executeRaw`
+    UPDATE "Prompt" SET "isFavorite" = ${isFavorite}
+    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+  `;
+  if (count === 0) throw new PromptNotFoundError();
+}
+
 const orderBy: Record<PromptSort, Prisma.PromptOrderByWithRelationInput[]> = {
   updated: [{ updatedAt: "desc" }, { id: "desc" }],
   created: [{ createdAt: "desc" }, { id: "desc" }],

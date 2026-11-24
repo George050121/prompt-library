@@ -27,6 +27,7 @@ import {
   restorePrompt,
   restorePrompts,
   restoreVersion,
+  setPromptFavorite,
   setPromptsCategory,
   updatePrompt,
 } from "./service";
@@ -590,6 +591,48 @@ describe("recordPromptUse", () => {
     );
     const row = await prisma.prompt.findUnique({ where: { id: prompt.id } });
     expect(row?.usageCount).toBe(0);
+  });
+});
+
+describe("setPromptFavorite", () => {
+  it("stars and unstars a prompt, without changing updatedAt", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Weekly plan",
+      body: "Plan my week.",
+    });
+    await setPromptFavorite(alice.user.id, prompt.id, true);
+    const starred = await getPrompt(alice.user.id, prompt.id);
+    expect(starred?.isFavorite).toBe(true);
+    expect(starred?.updatedAt).toEqual(prompt.updatedAt);
+    expect(
+      (await list(alice.user.id, { favoritesOnly: true })).items.map(
+        (item) => item.id,
+      ),
+    ).toContain(prompt.id);
+
+    // Starring it again changes nothing.
+    await setPromptFavorite(alice.user.id, prompt.id, true);
+    await setPromptFavorite(alice.user.id, prompt.id, false);
+    const unstarred = await getPrompt(alice.user.id, prompt.id);
+    expect(unstarred?.isFavorite).toBe(false);
+    expect(unstarred?.updatedAt).toEqual(prompt.updatedAt);
+  });
+
+  it("won't star someone else's prompt or one in the trash", async () => {
+    const prompt = await createPrompt(alice.user.id, {
+      title: "Private",
+      body: "Hello",
+    });
+    await expect(
+      setPromptFavorite(bob.user.id, prompt.id, true),
+    ).rejects.toThrow(PromptNotFoundError);
+
+    await deletePrompt(alice.user.id, prompt.id);
+    await expect(
+      setPromptFavorite(alice.user.id, prompt.id, true),
+    ).rejects.toThrow(PromptNotFoundError);
+    const row = await prisma.prompt.findUnique({ where: { id: prompt.id } });
+    expect(row?.isFavorite).toBe(false);
   });
 });
 
