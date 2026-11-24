@@ -20,9 +20,10 @@ const checkboxClass =
   "size-4 shrink-0 cursor-pointer rounded accent-primary select-none";
 
 /**
- * The library as compact rows. Each row links to the prompt, with a checkbox
- * before it and a copy button and "…" menu after it, laid over the row since
- * a link can't contain other controls. Checking rows (Shift-click checks a
+ * The library as compact rows. Each row opens the prompt (its title link is
+ * stretched over it), with a checkbox before it, tag links in it, and a copy
+ * button and "…" menu after it, all above the stretched link, since a link
+ * can't contain other controls. Checking rows (Shift-click checks a
  * range) brings up a bar of actions for them. Rows can be dragged onto a
  * sidebar folder; dragging a checked row takes all the checked ones.
  */
@@ -100,15 +101,18 @@ export function PromptList({
                 }}
                 className="relative"
               >
-                <Link
-                  href={`/prompts/${prompt.id}`}
-                  className="grid gap-2 py-3 pr-20 pl-12 transition-colors outline-none group-hover/row:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6"
-                >
+                <div className="grid gap-2 py-3 pr-20 pl-12 transition-colors group-hover/row:bg-muted/40 has-[[data-card-link]:focus-visible]:bg-muted/40 has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50 has-[[data-card-link]:focus-visible]:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate font-medium">
+                      {/* Stretched over the whole row, so clicking anywhere
+                          opens the prompt. The tags and controls sit above it. */}
+                      <Link
+                        href={`/prompts/${prompt.id}`}
+                        data-card-link
+                        className="truncate font-medium outline-none after:absolute after:inset-0"
+                      >
                         {prompt.title}
-                      </span>
+                      </Link>
                       {prompt.isFavorite ? (
                         <span className="shrink-0" title="Favorite">
                           <Star
@@ -137,7 +141,7 @@ export function PromptList({
                       className="md:w-24 md:text-right"
                     />
                   </div>
-                </Link>
+                </div>
                 {/* Clicks around the controls still reach the row's link. */}
                 <div className="pointer-events-none absolute inset-y-0 left-4 flex items-center *:pointer-events-auto">
                   <input

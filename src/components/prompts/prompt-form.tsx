@@ -1,6 +1,5 @@
 "use client";
 
-import { Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,8 +18,6 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -51,6 +48,7 @@ import {
 import { findVariables } from "@/lib/prompts/variables";
 import { cn } from "@/lib/utils";
 
+import { TagInput } from "./tag-input";
 import { TemplateText } from "./template-text";
 
 const LEAVE_MESSAGE = "Leave without saving? Your changes will be lost.";
@@ -290,6 +288,7 @@ export function PromptForm({
     description: `${id}-description`,
     note: `${id}-note`,
     folder: `${id}-folder`,
+    tags: `${id}-tags`,
     category: `${id}-category`,
   };
   const error = (key: keyof PromptFormValues) => errors[key]?.[0];
@@ -494,46 +493,23 @@ export function PromptForm({
             </FieldError>
           </Field>
 
-          <FieldSet data-invalid={!!error("tagIds")} className="gap-2">
-            <FieldLegend variant="label">Tags</FieldLegend>
-            {options.tags.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {options.tags.map((tag, index) => {
-                  const selected = values.tagIds.includes(tag.id);
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      data-field={index === 0 ? "tagIds" : undefined}
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setField(
-                          "tagIds",
-                          selected
-                            ? values.tagIds.filter((tagId) => tagId !== tag.id)
-                            : [...values.tagIds, tag.id],
-                        )
-                      }
-                      className={cn(
-                        "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                        selected
-                          ? "border-primary bg-primary text-primary-foreground hover:bg-primary/85"
-                          : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      {selected ? (
-                        <Check className="-ml-0.5 size-3" aria-hidden />
-                      ) : null}
-                      #{tag.name}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <FieldDescription>No tags yet.</FieldDescription>
-            )}
-            <FieldError>{error("tagIds")}</FieldError>
-          </FieldSet>
+          <Field data-invalid={!!error("tagIds")}>
+            <FieldLabel htmlFor={ids.tags}>Tags</FieldLabel>
+            <TagInput
+              id={ids.tags}
+              tags={options.tags}
+              selectedIds={values.tagIds}
+              newTags={values.newTags}
+              max={PROMPT_LIMITS.tags}
+              invalid={!!error("tagIds")}
+              describedBy={errorId("tagIds")}
+              onChange={({ tagIds, newTags }) => {
+                setField("tagIds", tagIds);
+                setField("newTags", newTags);
+              }}
+            />
+            <FieldError id={errorId("tagIds")}>{error("tagIds")}</FieldError>
+          </Field>
         </div>
       </div>
 

@@ -11,6 +11,10 @@ import {
   SidebarFolders,
   SidebarFoldersSkeleton,
 } from "@/components/folders/sidebar-folders";
+import {
+  SidebarTags,
+  SidebarTagsSkeleton,
+} from "@/components/tags/sidebar-tags";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
 // Every signed-in page lives in this route group and gets the app shell.
@@ -18,8 +22,8 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 //
 // Signed-out visitors are redirected by src/proxy.ts. The shell itself doesn't
 // read the session at the top level (that would hold up the whole page under
-// Cache Components); the user menu, folders and categories do, each inside its
-// own Suspense boundary.
+// Cache Components); the user menu, folders, categories and tags do, each
+// inside its own Suspense boundary.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     // Prompts in the page can be dragged onto folders in the sidebar, so drag
@@ -35,6 +39,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           categories={
             <Suspense fallback={<SidebarCategoriesSkeleton />}>
               <SidebarCategories />
+            </Suspense>
+          }
+          tags={
+            <Suspense fallback={<SidebarTagsSkeleton />}>
+              <SidebarTags />
             </Suspense>
           }
         />

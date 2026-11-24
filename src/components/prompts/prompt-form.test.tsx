@@ -40,6 +40,7 @@ const saved: PromptFormValues = {
   folderId: "emails",
   categoryId: "writing",
   tagIds: ["email"],
+  newTags: [],
   note: "",
 };
 
@@ -76,7 +77,7 @@ describe("creating a prompt", () => {
     }
     expect(screen.getByRole("combobox", { name: "Folder" })).toHaveValue("");
     expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("");
-    expect(screen.getByRole("group", { name: "Tags" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Tags" })).toBeInTheDocument();
   });
 
   it("shows what's missing instead of saving", async () => {
@@ -113,7 +114,13 @@ describe("creating a prompt", () => {
       screen.getByRole("combobox", { name: "Category" }),
       "Writing",
     );
-    await user.click(screen.getByRole("button", { name: "#tone" }));
+    // An existing tag from the suggestions, and a new one typed in.
+    await user.type(screen.getByRole("combobox", { name: "Tags" }), "to");
+    await user.keyboard("{Enter}");
+    await user.type(
+      screen.getByRole("combobox", { name: "Tags" }),
+      "Follow Up{Enter}",
+    );
     await user.type(
       screen.getByRole("textbox", { name: "What changed? (optional)" }),
       "First draft",
@@ -127,6 +134,7 @@ describe("creating a prompt", () => {
       folderId: "emails",
       categoryId: "writing",
       tagIds: ["tone"],
+      newTags: ["follow-up"],
       note: "First draft",
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/new-id"));
@@ -229,10 +237,9 @@ describe("editing a prompt", () => {
     expect(screen.getByRole("combobox", { name: "Folder" })).toHaveValue(
       "emails",
     );
-    expect(screen.getByRole("button", { name: "#email" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "Remove #email" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Save changes/ })).toBeDisabled();
     expect(screen.getByText("No changes yet")).toBeInTheDocument();
   });
@@ -244,7 +251,10 @@ describe("editing a prompt", () => {
       name: "What changed? (optional)",
     });
 
-    await user.click(screen.getByRole("button", { name: "#tone" }));
+    await user.type(
+      screen.getByRole("combobox", { name: "Tags" }),
+      "tone{Enter}",
+    );
     expect(note).toBeDisabled();
 
     await user.type(screen.getByRole("textbox", { name: "Title" }), "s");
@@ -278,7 +288,10 @@ describe("editing a prompt", () => {
     updateAction.mockResolvedValue(ok("p1"));
     renderEdit();
 
-    await user.click(screen.getByRole("button", { name: "#tone" }));
+    await user.type(
+      screen.getByRole("combobox", { name: "Tags" }),
+      "tone{Enter}",
+    );
     const event = new KeyboardEvent("keydown", {
       key: "s",
       metaKey: true,

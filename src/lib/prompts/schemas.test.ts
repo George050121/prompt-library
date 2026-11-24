@@ -75,6 +75,23 @@ describe("createPromptSchema", () => {
   });
 });
 
+describe("new tags", () => {
+  it("cleans up new tag names and counts them toward the tag limit", () => {
+    expect(
+      createPromptSchema.parse({
+        title: "A",
+        body: "B",
+        newTags: ["#Quick Win", "quick win"],
+      }).newTags,
+    ).toEqual(["quick-win"]);
+
+    const ids = Array.from({ length: PROMPT_LIMITS.tags }, (_, i) => `t${i}`);
+    expect(
+      errorsFor({ title: "A", body: "B", tagIds: ids, newTags: ["one-more"] }),
+    ).toEqual({ tagIds: [`Use at most ${PROMPT_LIMITS.tags} tags.`] });
+  });
+});
+
 describe("updatePromptSchema", () => {
   it("accepts a partial update", () => {
     expect(updatePromptSchema.parse({ folderId: null })).toEqual({

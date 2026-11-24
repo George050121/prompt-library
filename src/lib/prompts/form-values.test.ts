@@ -17,6 +17,7 @@ const saved: PromptFormValues = {
   folderId: "f1",
   categoryId: "",
   tagIds: ["t1", "t2"],
+  newTags: [],
   note: "",
 };
 
@@ -31,6 +32,7 @@ describe("toCreateInput", () => {
       folderId: null,
       categoryId: null,
       tagIds: [],
+      newTags: [],
       note: "",
     });
   });
@@ -46,6 +48,15 @@ describe("toUpdateInput", () => {
     expect(
       toUpdateInput(saved, { ...saved, folderId: "", categoryId: "c1" }),
     ).toEqual({ folderId: null, categoryId: "c1" });
+  });
+
+  it("sends new tags along with the whole list of tags", () => {
+    const withNew = { ...saved, newTags: ["fresh"] };
+    expect(toUpdateInput(saved, withNew)).toEqual({
+      tagIds: ["t1", "t2"],
+      newTags: ["fresh"],
+    });
+    expect(hasChanges(saved, withNew)).toBe(true);
   });
 
   it("ignores the order of tags", () => {
