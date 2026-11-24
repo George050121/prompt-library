@@ -1,0 +1,327 @@
+// @vitest-environment node
+
+import Anthropic from "@anthropic-ai/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  askClaude,
+  CLAUDE_ERROR_MESSAGES,
+  type ClaudeClient,
+  type ClaudeRequest,
+} from "./claude";
+import {
+  DEFAULT_CLAUDE_MODEL,
+  MissingApiKeyError,
+  readClaudeConfig,
+} from "./config";
+
+// `server-only` throws outside Next.js.
+vi.mock("server-only", () => ({}));
+
+type BetaMessage = Anthropic.Beta.BetaMessage;
+
+/** A stand-in for the SDK client: each request ends as the test says. */
+function fakeClaude(outcome: BetaMessage | Error) {
+  const stream = vi.fn(() => ({
+    finalMessage: () =>
+      outcome instanceof Error
+        ? Promise.reject(outcome)
+        : Promise.resolve(outcome),
+  }));
+  const claude = {
+    client: { beta: { messages: { stream } } } as unknown as Anthropic,
+    model: "claude-opus-5-5",
+  } satisfies ClaudeClient;
+  return { claude, stream };
+}
+
+/** A response from the API, with the given content and stop reason. */
+function reply(overrides: Partial<BetaMessage> = {}): BetaMessage {
+  return {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: [{ type: "text", text: "A clearer prompt.", citations: null }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    stop_details: null,
+    usage: {
+      input_tokens: 120,
+      output_tokens: 45,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 80,
+      iterations: null,
+    },
+    ...overrides,
+  } as BetaMessage;
+}
+
+/** An error as the SDK makes it from an API error response. */
+const apiError = (
+  status: number,
+  type: string,
+  message: string,
+  details?: object,
+) =>
+  Anthropic.APIError.generate(
+    status,
+    { type: "error", error: { type, message, ...(details && { details }) } },
+    undefined,
+    new Headers({ "request-id": "req_1" }),
+  );
+
+const request: ClaudeRequest = {
+  feature: "optimize",
+  effort: "low",
+  maxTokens: 4000,
+  system: "You improve prompts.",
+  messages: [{ role: "user", content: "Make this prompt clearer: …" }],
+};
+
+let info: ReturnType<typeof vi.spyOn>;
+let warn: ReturnType<typeof vi.spyOn>;
+let error: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  info = vi.spyOn(console, "info").mockImplementation(() => {});
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  error = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** The usage line logged for the last answered request. */
+const loggedUsage = () =>
+  JSON.parse(String(info.mock.lastCall?.[1])) as Record<string, unknown>;
+
+describe("askClaude", () => {
+  it("returns Claude's answer and logs what it used", async () => {
+    const { claude, stream } = fakeClaude(
+      reply({
+        content: [
+          { type: "thinking", thinking: "", signature: "sig" },
+          { type: "text", text: "A clearer ", citations: null },
+          { type: "text", text: "prompt.", citations: null },
+        ],
+      } as Partial<BetaMessage>),
+    );
+
+    const result = await askClaude(request, claude);
+
+    expect(result).toEqual({
+      ok: true,
+      reply: {
+        text: "A clearer prompt.",
+        model: "claude-opus-5-5",
+        usage: {
+          inputTokens: 120,
+          outputTokens: 45,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 80,
+        },
+      },
+    });
+    // Effort is set, refusals fall back to another model, and nothing the
+    // current models reject is sent.
+    expect(stream).toHaveBeenCalledWith({
+      model: "claude-opus-5-5",
+      max_tokens: 4000,
+      output_config: { effort: "low" },
+      system: "You improve prompts.",
+      messages: request.messages,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+    expect(loggedUsage()).toEqual({
+      feature: "optimize",
+      model: "claude-opus-5-5",
+      stopReason: "end_turn",
+      inputTokens: 120,
+      outputTokens: 45,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 80,
+    });
+  });
+
+  it("keeps only the answer of the model that took over after a refusal", async () => {
+    const { claude } = fakeClaude(
+      reply({
+        model: "claude-opus-4-8",
+        content: [
+          { type: "text", text: "Sure, here", citations: null },
+          {
+            type: "fallback",
+            from: { model: "claude-opus-5-5" },
+            to: { model: "claude-opus-4-8" },
+            trigger: { type: "refusal" },
+          },
+          { type: "text", text: "Here's the prompt.", citations: null },
+        ],
+        usage: {
+          ...reply().usage,
+          iterations: [{ type: "fallback_message" }],
+        },
+      } as unknown as Partial<BetaMessage>),
+    );
+
+    const result = await askClaude(request, claude);
+
+    expect(result).toMatchObject({
+      ok: true,
+      reply: { text: "Here's the prompt.", model: "claude-opus-4-8" },
+    });
+    expect(loggedUsage()).toMatchObject({
+      model: "claude-opus-4-8",
+      fallback: true,
+    });
+  });
+
+  it("says Claude declined when every model refused", async () => {
+    const { claude } = fakeClaude(
+      reply({
+        content: [],
+        stop_reason: "refusal",
+        stop_details: { type: "refusal", category: "cyber", explanation: null },
+      } as unknown as Partial<BetaMessage>),
+    );
+
+    expect(await askClaude(request, claude)).toEqual({
+      ok: false,
+      error: "refused",
+      message: CLAUDE_ERROR_MESSAGES.refused,
+    });
+    expect(warn).toHaveBeenCalledWith("[claude] optimize: refused (cyber)");
+    // A refusal still uses tokens, so it's logged too.
+    expect(loggedUsage()).toMatchObject({ stopReason: "refusal" });
+  });
+
+  it("says when the answer was cut off or the prompt didn't fit", async () => {
+    const cutOff = fakeClaude(reply({ stop_reason: "max_tokens" }));
+    expect(await askClaude(request, cutOff.claude)).toMatchObject({
+      ok: false,
+      error: "cut_off",
+    });
+
+    const full = fakeClaude(
+      reply({ stop_reason: "model_context_window_exceeded" }),
+    );
+    expect(await askClaude(request, full.claude)).toMatchObject({
+      ok: false,
+      error: "too_long",
+    });
+  });
+
+  it("says to wait when Claude is rate limited", async () => {
+    const { claude } = fakeClaude(
+      apiError(
+        429,
+        "rate_limit_error",
+        "Number of request tokens has exceeded your per-minute rate limit",
+      ),
+    );
+
+    expect(await askClaude(request, claude)).toEqual({
+      ok: false,
+      error: "rate_limited",
+      message: CLAUDE_ERROR_MESSAGES.rate_limited,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "[claude] optimize: rate_limited",
+      expect.stringContaining('"requestId":"req_1"'),
+    );
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("says Claude is unavailable at a spend limit, when overloaded or offline", async () => {
+    const outcomes = [
+      apiError(429, "rate_limit_error", "Spend limit reached", {
+        error_code: "enforced_spend_limit_reached",
+      }),
+      apiError(529, "overloaded_error", "Overloaded"),
+      apiError(500, "api_error", "Internal server error"),
+      new Anthropic.APIConnectionError({ message: "Connection error." }),
+      new Anthropic.APIConnectionTimeoutError(),
+    ];
+    for (const outcome of outcomes) {
+      const { claude } = fakeClaude(outcome);
+      expect(await askClaude(request, claude)).toMatchObject({
+        ok: false,
+        error: "unavailable",
+        message: CLAUDE_ERROR_MESSAGES.unavailable,
+      });
+    }
+  });
+
+  it("says when the prompt is too long", async () => {
+    const outcomes = [
+      apiError(
+        400,
+        "invalid_request_error",
+        "prompt is too long: 1200000 tokens > 1000000 maximum",
+      ),
+      apiError(413, "request_too_large", "Request exceeds the maximum size"),
+    ];
+    for (const outcome of outcomes) {
+      const { claude } = fakeClaude(outcome);
+      expect(await askClaude(request, claude)).toMatchObject({
+        ok: false,
+        error: "too_long",
+      });
+    }
+  });
+
+  it("logs an error for failures the app should fix", async () => {
+    const { claude } = fakeClaude(
+      apiError(401, "authentication_error", "invalid x-api-key"),
+    );
+
+    expect(await askClaude(request, claude)).toEqual({
+      ok: false,
+      error: "failed",
+      message: CLAUDE_ERROR_MESSAGES.failed,
+    });
+    expect(error).toHaveBeenCalledWith(
+      "[claude] optimize: failed",
+      expect.stringContaining('"status":401'),
+    );
+  });
+
+  it("throws errors that aren't the API's", async () => {
+    const { claude } = fakeClaude(new TypeError("a bug"));
+    await expect(askClaude(request, claude)).rejects.toThrow("a bug");
+  });
+});
+
+describe("readClaudeConfig", () => {
+  it("needs an API key, and says where to set it", () => {
+    for (const key of [undefined, "", "   "]) {
+      expect(() => readClaudeConfig({ ANTHROPIC_API_KEY: key })).toThrow(
+        MissingApiKeyError,
+      );
+    }
+    expect(() => readClaudeConfig({})).toThrow(
+      /ANTHROPIC_API_KEY is not set.*\.env\.local/,
+    );
+  });
+
+  it("uses Claude Opus 5.5 unless another model is named", () => {
+    expect(readClaudeConfig({ ANTHROPIC_API_KEY: "test-key" })).toEqual({
+      apiKey: "test-key",
+      model: DEFAULT_CLAUDE_MODEL,
+    });
+    expect(DEFAULT_CLAUDE_MODEL).toBe("claude-opus-5-5");
+    expect(
+      readClaudeConfig({
+        ANTHROPIC_API_KEY: " test-key ",
+        ANTHROPIC_MODEL: " claude-sonnet-5-5 ",
+      }),
+    ).toEqual({ apiKey: "test-key", model: "claude-sonnet-5-5" });
+    expect(
+      readClaudeConfig({ ANTHROPIC_API_KEY: "test-key", ANTHROPIC_MODEL: "" })
+        .model,
+    ).toBe(DEFAULT_CLAUDE_MODEL);
+  });
+});

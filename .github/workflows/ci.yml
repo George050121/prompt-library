@@ -13,14 +13,17 @@ concurrency:
 permissions:
   contents: read
 
-# Test-only values for the CI database and Better Auth. None of these are real
-# secrets: the database is a throwaway container and GitHub sign-in isn't used.
+# Test-only values for the CI database, Better Auth and Claude. None of these
+# are real secrets: the database is a throwaway container, GitHub sign-in isn't
+# used, and no test calls Claude. The server won't start without an Anthropic
+# key, so the end-to-end tests need one, even a placeholder.
 env:
   DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prompt_library
   BETTER_AUTH_SECRET: ci-only-test-secret-not-used-anywhere-else
   BETTER_AUTH_URL: http://localhost:3000
   GITHUB_CLIENT_ID: ci-placeholder-client-id
   GITHUB_CLIENT_SECRET: ci-placeholder-client-secret
+  ANTHROPIC_API_KEY: ci-placeholder-not-a-real-key
 
 jobs:
   checks:
