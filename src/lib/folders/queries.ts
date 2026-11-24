@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { requireUser } from "@/lib/session";
 
 import * as service from "./service";
@@ -13,11 +15,14 @@ export async function getMyFolder(id: string) {
   return service.getFolder(ownerId, id);
 }
 
-/** The signed-in user's folder tree for the sidebar, with prompt counts. */
-export async function getMyFolderTree() {
+/**
+ * The signed-in user's folder tree for the sidebar and the library's folder
+ * filter, with prompt counts. Cached for the rest of the request.
+ */
+export const getMyFolderTree = cache(async () => {
   const { id: ownerId } = await requireUser();
   return service.getFolderTree(ownerId);
-}
+});
 
 /** The signed-in user's folder with its trail and subfolders, or null. */
 export async function getMyFolderDetails(id: string) {

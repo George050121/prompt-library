@@ -615,10 +615,11 @@ export async function listPrompts(
     deletedAt: null,
     ...(params.folderId !== undefined && { folderId: params.folderId }),
     ...(params.folderIds && { folderId: { in: params.folderIds } }),
-    ...(params.categoryId && { categoryId: params.categoryId }),
-    ...(params.tagIds?.length && {
-      tags: { some: { tagId: { in: params.tagIds } } },
-    }),
+    ...(params.categoryId !== undefined && { categoryId: params.categoryId }),
+    ...(params.tagIds?.length &&
+      (params.tagMatch === "all"
+        ? { AND: params.tagIds.map((tagId) => ({ tags: { some: { tagId } } })) }
+        : { tags: { some: { tagId: { in: params.tagIds } } } })),
     ...(params.favoritesOnly && { isFavorite: true }),
   };
 

@@ -1,7 +1,11 @@
 import { redirect } from "next/navigation";
 
 import { pluralize } from "@/lib/format";
-import { type LibraryParams, libraryHref } from "@/lib/library-params";
+import {
+  type LibraryParams,
+  libraryHref,
+  type TagMatch,
+} from "@/lib/library-params";
 import { getMyPromptFormOptions, listMyPrompts } from "@/lib/prompts/queries";
 
 import { Pagination, ViewToggle } from "./library-controls";
@@ -12,8 +16,9 @@ const PAGE_SIZE = 24;
 
 /**
  * A page of the signed-in user's prompts as a grid or list, with paging: the
- * whole library, one folder's, category's or tag's prompts, or the prompts in
- * no folder. Reads the session, so it must sit inside <Suspense>.
+ * whole library (perhaps filtered), one folder's, category's or tag's prompts,
+ * or the prompts in no folder. Reads the session, so it must sit inside
+ * <Suspense>.
  */
 export async function PromptLibrary({
   params,
@@ -21,7 +26,11 @@ export async function PromptLibrary({
   folderIds,
   categoryId,
   tagIds,
+  tagMatch,
+  favoritesOnly,
+  filtered = false,
   path = "/",
+  toolbar,
   controls,
   empty,
 }: {
@@ -30,15 +39,25 @@ export async function PromptLibrary({
   folderId?: string | null;
   /** Only prompts in these folders, such as a folder and its subfolders. */
   folderIds?: string[];
-  /** Only this category's prompts. */
-  categoryId?: string;
-  /** Only prompts with any of these tags. */
+  /** Only this category's prompts, or null for prompts with no category. */
+  categoryId?: string | null;
+  /** Only prompts with any of these tags, or all of them with tagMatch "all". */
   tagIds?: string[];
+  tagMatch?: TagMatch;
+  /** Only favorite prompts. */
+  favoritesOnly?: boolean;
+  /** Whether the user filtered the list, so the count says "matching". */
+  filtered?: boolean;
   /** The page's path, for the view and paging links. */
   path?: string;
+  /**
+   * Shown above the prompts, such as the library's filters. Left out when there
+   * are no prompts and nothing is filtered.
+   */
+  toolbar?: React.ReactNode;
   /** More controls, shown before the grid and list switch. */
   controls?: React.ReactNode;
-  /** What to show when there are no prompts. */
+  /** What to show when there are no prompts (or none match the filters). */
   empty: React.ReactNode;
 }) {
   const [result, options] = await Promise.all([
@@ -47,15 +66,25 @@ export async function PromptLibrary({
       pageSize: PAGE_SIZE,
       ...(folderId !== undefined && { folderId }),
       ...(folderIds && { folderIds }),
-      ...(categoryId && { categoryId }),
+      ...(categoryId !== undefined && { categoryId }),
       ...(tagIds && { tagIds }),
+      ...(tagMatch && { tagMatch }),
+      ...(favoritesOnly && { favoritesOnly }),
     }),
     // Folders, categories and tags for each prompt's menu and the list's actions.
     getMyPromptFormOptions(),
   ]);
   const now = new Date();
 
-  if (result.total === 0) return empty;
+  if (result.total === 0) {
+    if (!filtered) return empty;
+    return (
+      <div className="space-y-4">
+        {toolbar}
+        {empty}
+      </div>
+    );
+  }
 
   // A page past the end (for example after deleting prompts): go to the last page.
   const lastPage = Math.ceil(result.total / PAGE_SIZE);
@@ -65,9 +94,10 @@ export async function PromptLibrary({
 
   return (
     <div className="space-y-4">
+      {toolbar}
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          {pluralize(result.total, "prompt")}
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {pluralize(result.total, filtered ? "matching prompt" : "prompt")}
         </p>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {controls}

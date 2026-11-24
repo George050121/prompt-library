@@ -360,6 +360,84 @@ describe("listPrompts", () => {
   });
 });
 
+describe("listPrompts with filters together", () => {
+  let dave: Fixture;
+
+  beforeAll(async () => {
+    dave = await createUserWithLibrary("Dave");
+    const make = (title: string, extra: object = {}) =>
+      createPrompt(dave.user.id, { title, body: `${title} body`, ...extra });
+    await make("Both tags", {
+      tagIds: [dave.tagA.id, dave.tagB.id],
+      categoryId: dave.category.id,
+      folderId: dave.folder.id,
+      isFavorite: true,
+    });
+    await make("Only email", {
+      tagIds: [dave.tagA.id],
+      categoryId: dave.category.id,
+    });
+    await make("Only summary", { tagIds: [dave.tagB.id] });
+    await make("No tags", { folderId: dave.folder.id });
+  });
+
+  afterAll(async () => {
+    await prisma.user.delete({ where: { id: dave.user.id } });
+  });
+
+  const titles = async (params: object) =>
+    (await list(dave.user.id, { sort: "title", ...params })).items.map(
+      (item) => item.title,
+    );
+  const bothTags = () => [dave.tagA.id, dave.tagB.id];
+
+  it("matches any of the tags, or all of them", async () => {
+    expect(await titles({ tagIds: bothTags() })).toEqual([
+      "Both tags",
+      "Only email",
+      "Only summary",
+    ]);
+    expect(await titles({ tagIds: bothTags(), tagMatch: "all" })).toEqual([
+      "Both tags",
+    ]);
+    expect(await titles({ tagIds: [dave.tagB.id], tagMatch: "all" })).toEqual([
+      "Both tags",
+      "Only summary",
+    ]);
+  });
+
+  it("finds prompts with no category", async () => {
+    expect(await titles({ categoryId: null })).toEqual([
+      "No tags",
+      "Only summary",
+    ]);
+  });
+
+  it("narrows by every filter at once", async () => {
+    expect(
+      await titles({ tagIds: bothTags(), categoryId: dave.category.id }),
+    ).toEqual(["Both tags", "Only email"]);
+    expect(
+      await titles({
+        tagIds: bothTags(),
+        categoryId: dave.category.id,
+        favoritesOnly: true,
+      }),
+    ).toEqual(["Both tags"]);
+    expect(await titles({ folderId: null, tagIds: bothTags() })).toEqual([
+      "Only email",
+      "Only summary",
+    ]);
+    expect(
+      await titles({
+        folderId: dave.folder.id,
+        categoryId: null,
+        tagIds: bothTags(),
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("getPromptFormOptions", () => {
   it("lists only the owner's folders, categories and tags, with folder paths", async () => {
     const child = await prisma.folder.create({
