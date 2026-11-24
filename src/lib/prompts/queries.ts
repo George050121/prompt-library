@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { requireUser } from "@/lib/session";
 
 import { type ListPromptsInput, listPromptsSchema } from "./schemas";
@@ -25,11 +27,14 @@ export async function listMyPrompts(input: ListPromptsInput = {}) {
   return service.listPrompts(ownerId, params);
 }
 
-/** The signed-in user's folders, categories and tags, for the prompt form. */
-export async function getMyPromptFormOptions() {
+/**
+ * The signed-in user's folders, categories and tags, for the prompt form, the
+ * list's menus and the library's filters. Cached for the rest of the request.
+ */
+export const getMyPromptFormOptions = cache(async () => {
   const { id: ownerId } = await requireUser();
   return service.getPromptFormOptions(ownerId);
-}
+});
 
 /** The signed-in user's prompt with its folder trail, or null. */
 export async function getMyPromptDetails(id: string) {

@@ -124,7 +124,7 @@ export const addTagToPromptsSchema = z.object({ ids: promptIds, tagId: id });
 export const promptIdsSchema = z.object({ ids: promptIds });
 
 // Sorting and filtering for the library list. Later issues add more sorts (PRO-27)
-// and filters (PRO-24, PRO-25).
+// and search (PRO-25).
 export const PROMPT_SORTS = ["updated", "created", "title"] as const;
 export type PromptSort = (typeof PROMPT_SORTS)[number];
 
@@ -136,9 +136,11 @@ export const listPromptsSchema = z.object({
   folderId: id.nullable().optional(),
   // Prompts in any of these folders: a folder and its subfolders.
   folderIds: z.array(id).max(1000).optional(),
-  categoryId: id.optional(),
-  // Prompts with any of these tags.
-  tagIds: z.array(id).optional(),
+  // A category ID, or null for prompts with no category.
+  categoryId: id.nullable().optional(),
+  // Prompts with any of these tags, or with all of them.
+  tagIds: z.array(id).max(100).optional(),
+  tagMatch: z.enum(["any", "all"]).default("any"),
   favoritesOnly: z.boolean().optional(),
 });
 

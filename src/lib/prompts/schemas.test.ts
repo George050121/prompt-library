@@ -115,7 +115,21 @@ describe("listPromptsSchema", () => {
       page: 1,
       pageSize: 24,
       sort: "updated",
+      tagMatch: "any",
     });
+  });
+
+  it("takes prompts with no category, and tags to match all of", () => {
+    expect(
+      listPromptsSchema.parse({
+        categoryId: null,
+        tagIds: ["t1"],
+        tagMatch: "all",
+      }),
+    ).toMatchObject({ categoryId: null, tagIds: ["t1"], tagMatch: "all" });
+    expect(listPromptsSchema.safeParse({ tagMatch: "most" }).success).toBe(
+      false,
+    );
   });
 
   it("coerces numbers from URL search params", () => {
