@@ -1,4 +1,3 @@
-import { Star } from "lucide-react";
 import Link from "next/link";
 
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
@@ -8,6 +7,7 @@ import type { PromptListItem } from "@/lib/prompts/service";
 import { resultPreview } from "@/lib/search";
 
 import { CopyButton } from "./copy-button";
+import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
@@ -15,8 +15,8 @@ import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
 /**
  * One prompt in the library grid. The whole card opens the prompt (its title
  * link is stretched over it) and can be dragged onto a sidebar folder. Its tag
- * chips link to their tags, and a copy button and "…" menu sit in its top
- * corner, all above the stretched link, since a link can't contain others.
+ * chips link to their tags, and a star, a copy button and a "…" menu sit in
+ * its top corner, all above the stretched link, since a link can't contain others.
  * A search result highlights the words that matched, and previews the part of
  * the prompt where they are.
  */
@@ -45,8 +45,8 @@ export function PromptCard({
       className="group/card relative h-full"
     >
       <div className="flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors group-hover/card:border-foreground/20 group-hover/card:bg-muted/30 has-[[data-card-link]:focus-visible]:border-ring has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50">
-        {/* Room on the right for the copy button and menu. */}
-        <div className="flex items-start justify-between gap-2 pr-16">
+        {/* Room on the right for the star, copy button and menu. */}
+        <div className="pr-24">
           <h3 className="line-clamp-2 leading-snug font-medium">
             {/* Stretched over the whole card, so clicking anywhere opens the
                 prompt. The tags and buttons sit above it. */}
@@ -58,15 +58,6 @@ export function PromptCard({
               <Highlight text={prompt.title} matches={matches} />
             </Link>
           </h3>
-          {prompt.isFavorite ? (
-            <span className="mt-0.5 shrink-0" title="Favorite">
-              <Star
-                className="size-4 fill-amber-400 text-amber-400"
-                aria-hidden
-              />
-              <span className="sr-only">Favorite</span>
-            </span>
-          ) : null}
         </div>
 
         <p className="line-clamp-3 text-sm whitespace-pre-line text-muted-foreground">
@@ -85,6 +76,7 @@ export function PromptCard({
         </div>
       </div>
       <div className="absolute top-3 right-3 flex gap-0.5">
+        <FavoriteButton prompt={prompt} />
         <CopyButton prompt={prompt} iconOnly />
         <PromptItemMenu prompt={prompt} folders={folders} />
       </div>

@@ -11,6 +11,7 @@ import { PromptList } from "./prompt-list";
 
 vi.mock("@/lib/prompts/actions", () => ({
   recordPromptCopyAction: vi.fn(),
+  setPromptFavoriteAction: vi.fn(),
 }));
 
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -85,7 +86,11 @@ describe("PromptCard", () => {
       "dateTime",
       "2026-11-19T12:00:00.000Z",
     );
-    expect(screen.getByText("Favorite")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Favorite “Follow-up email after a meeting”",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("copies the prompt from its button, outside the card's link", async () => {
@@ -153,7 +158,10 @@ describe("PromptCard", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Writing")).not.toBeInTheDocument();
     expect(screen.queryByText("Emails")).not.toBeInTheDocument();
-    expect(screen.queryByText("Favorite")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Favorite/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 });
 

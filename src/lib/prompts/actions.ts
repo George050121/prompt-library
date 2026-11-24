@@ -148,6 +148,28 @@ export async function recordPromptCopyAction(
   }
 }
 
+/** Stars a prompt, or unstars it with false. */
+export async function setPromptFavoriteAction(
+  id: string,
+  isFavorite: boolean,
+): Promise<ActionResult<null>> {
+  const { id: ownerId } = await requireUser();
+  if (typeof isFavorite !== "boolean") {
+    return {
+      ok: false,
+      error: "invalid",
+      fieldErrors: { isFavorite: ["Choose whether it's a favorite."] },
+    };
+  }
+  try {
+    await service.setPromptFavorite(ownerId, id, isFavorite);
+    refresh();
+    return { ok: true, data: null };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /**
  * Makes an old version the current one, saved as a new version. Returns the
  * number of the version that's now current, for the history page to open, and

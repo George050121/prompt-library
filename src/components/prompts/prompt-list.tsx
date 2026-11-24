@@ -1,6 +1,5 @@
 "use client";
 
-import { Star } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -12,6 +11,7 @@ import { toggleSelection } from "@/lib/selection";
 
 import { BulkActionsBar } from "./bulk-actions-bar";
 import { CopyButton } from "./copy-button";
+import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
 import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
@@ -25,8 +25,8 @@ const checkboxClass =
 
 /**
  * The library as compact rows. Each row opens the prompt (its title link is
- * stretched over it), with a checkbox before it, tag links in it, and a copy
- * button and "…" menu after it, all above the stretched link, since a link
+ * stretched over it), with a checkbox before it, tag links in it, and a star,
+ * a copy button and a "…" menu after it, all above the stretched link, since a link
  * can't contain other controls. Checking rows (Shift-click checks a
  * range) brings up a bar of actions for them. Rows can be dragged onto a
  * sidebar folder; dragging a checked row takes all the checked ones. A search
@@ -111,7 +111,7 @@ export function PromptList({
                 }}
                 className="relative"
               >
-                <div className="grid gap-2 py-3 pr-20 pl-12 transition-colors group-hover/row:bg-muted/40 has-[[data-card-link]:focus-visible]:bg-muted/40 has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50 has-[[data-card-link]:focus-visible]:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
+                <div className="grid gap-2 py-3 pr-28 pl-12 transition-colors group-hover/row:bg-muted/40 has-[[data-card-link]:focus-visible]:bg-muted/40 has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50 has-[[data-card-link]:focus-visible]:ring-inset md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-6">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       {/* Stretched over the whole row, so clicking anywhere
@@ -123,15 +123,6 @@ export function PromptList({
                       >
                         <Highlight text={prompt.title} matches={matches} />
                       </Link>
-                      {prompt.isFavorite ? (
-                        <span className="shrink-0" title="Favorite">
-                          <Star
-                            className="size-3.5 fill-amber-400 text-amber-400"
-                            aria-hidden
-                          />
-                          <span className="sr-only">Favorite</span>
-                        </span>
-                      ) : null}
                     </div>
                     <p className="truncate text-sm text-muted-foreground">
                       <Highlight
@@ -170,6 +161,7 @@ export function PromptList({
                   />
                 </div>
                 <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-0.5 *:pointer-events-auto">
+                  <FavoriteButton prompt={prompt} />
                   <CopyButton prompt={prompt} iconOnly />
                   <PromptItemMenu prompt={prompt} folders={options.folders} />
                 </div>

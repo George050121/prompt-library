@@ -1,10 +1,11 @@
-import { FlaskConical, Sparkles, Star } from "lucide-react";
+import { FlaskConical, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
+import { FavoriteButton } from "@/components/prompts/favorite-button";
 import { PromptActions } from "@/components/prompts/prompt-actions";
 import {
   CategoryBadge,
@@ -57,16 +58,7 @@ async function PromptDetails({
                 <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
                   {prompt.title}
                 </h1>
-                {/* Starring and unstarring comes in PRO-26. */}
-                {prompt.isFavorite ? (
-                  <span className="mt-1.5 shrink-0">
-                    <Star
-                      className="size-5 fill-amber-400 text-amber-400"
-                      aria-hidden
-                    />
-                    <span className="sr-only">Favorite</span>
-                  </span>
-                ) : null}
+                <FavoriteButton prompt={prompt} size="icon" />
               </div>
               <PromptActions
                 prompt={{
