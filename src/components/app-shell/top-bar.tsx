@@ -9,6 +9,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/session";
 
+import { SearchBox } from "./search-box";
 import { UserMenu } from "./user-menu";
 
 // Reads the session, so it streams in behind the Suspense boundary below while the
@@ -17,6 +18,25 @@ import { UserMenu } from "./user-menu";
 async function CurrentUserMenu() {
   const user = await requireUser();
   return <UserMenu user={user} />;
+}
+
+/** Stands in for the search box until it can read the URL. */
+function SearchBoxSkeleton() {
+  return (
+    <div className="relative max-w-md min-w-0 flex-1" aria-hidden>
+      <Search
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        aria-hidden
+      />
+      <Input
+        type="search"
+        placeholder="Search prompts…"
+        tabIndex={-1}
+        disabled
+        className="pl-8 disabled:bg-transparent disabled:opacity-100 dark:disabled:bg-input/30"
+      />
+    </div>
+  );
 }
 
 export function TopBar() {
@@ -28,21 +48,10 @@ export function TopBar() {
         className="mr-1 data-vertical:h-4 data-vertical:self-center"
       />
 
-      {/* Search is wired up in PRO-25. */}
-      <div className="relative max-w-md min-w-0 flex-1">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden
-        />
-        <Input
-          type="search"
-          placeholder="Search prompts…"
-          aria-label="Search prompts"
-          title="Search is coming soon"
-          disabled
-          className="pl-8"
-        />
-      </div>
+      {/* Reads the URL's search, so it renders behind a Suspense boundary. */}
+      <Suspense fallback={<SearchBoxSkeleton />}>
+        <SearchBox />
+      </Suspense>
 
       <div className="ml-auto flex items-center gap-2">
         <Link

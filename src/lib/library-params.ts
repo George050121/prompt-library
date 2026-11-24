@@ -1,7 +1,9 @@
 // The URL state of a page of prompts (the library or a folder): grid or list
 // view, the page number, on a folder's page whether to include prompts from its
-// subfolders, and on the library page its filters.
+// subfolders, and on the library page its search and filters.
 // Kept in the URL so a view can be bookmarked, shared and survives a reload.
+
+import { normalizeSearch } from "@/lib/search";
 
 export type LibraryView = "grid" | "list";
 
@@ -40,6 +42,8 @@ export type LibraryParams = {
   subfolders: boolean;
   /** Only the library page has filters. */
   filters?: LibraryFilters;
+  /** What's typed in the search box, tidied up. Only the library page has it. */
+  search?: string;
 };
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -100,7 +104,14 @@ export function parseLibraryFilters(
   };
 }
 
-/** Whether any filter narrows the library. */
+/** The library's search, `?q=`, tidied up; undefined when there's none. */
+export function parseLibrarySearch(
+  searchParams: SearchParams,
+): string | undefined {
+  return normalizeSearch(first(searchParams.q));
+}
+
+/** Whether any filter narrows the library. The search isn't a filter. */
 export function hasFilters(filters: LibraryFilters | undefined): boolean {
   return (
     filters !== undefined &&
@@ -168,10 +179,11 @@ export function filterQuery(
  * another path is given, such as a folder's page. Defaults are left out.
  */
 export function libraryHref(
-  { view, page, subfolders, filters }: LibraryParams,
+  { view, page, subfolders, filters, search }: LibraryParams,
   path = "/",
 ): string {
   const params = new URLSearchParams();
+  if (search) params.set("q", search);
   if (filters?.folder !== undefined) {
     params.set("folder", filters.folder ?? NONE);
   }

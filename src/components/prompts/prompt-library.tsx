@@ -16,9 +16,9 @@ const PAGE_SIZE = 24;
 
 /**
  * A page of the signed-in user's prompts as a grid or list, with paging: the
- * whole library (perhaps filtered), one folder's, category's or tag's prompts,
- * or the prompts in no folder. Reads the session, so it must sit inside
- * <Suspense>.
+ * whole library (perhaps searched and filtered), one folder's, category's or
+ * tag's prompts, or the prompts in no folder. Reads the session, so it must
+ * sit inside <Suspense>.
  */
 export async function PromptLibrary({
   params,
@@ -28,6 +28,7 @@ export async function PromptLibrary({
   tagIds,
   tagMatch,
   favoritesOnly,
+  search,
   filtered = false,
   path = "/",
   toolbar,
@@ -46,7 +47,12 @@ export async function PromptLibrary({
   tagMatch?: TagMatch;
   /** Only favorite prompts. */
   favoritesOnly?: boolean;
-  /** Whether the user filtered the list, so the count says "matching". */
+  /** Only prompts that match this search, best match first. */
+  search?: string;
+  /**
+   * Whether the user searched or filtered the list, so the count says
+   * "matching".
+   */
   filtered?: boolean;
   /** The page's path, for the view and paging links. */
   path?: string;
@@ -57,7 +63,7 @@ export async function PromptLibrary({
   toolbar?: React.ReactNode;
   /** More controls, shown before the grid and list switch. */
   controls?: React.ReactNode;
-  /** What to show when there are no prompts (or none match the filters). */
+  /** What to show when there are no prompts (or none match). */
   empty: React.ReactNode;
 }) {
   const [result, options] = await Promise.all([
@@ -70,6 +76,7 @@ export async function PromptLibrary({
       ...(tagIds && { tagIds }),
       ...(tagMatch && { tagMatch }),
       ...(favoritesOnly && { favoritesOnly }),
+      ...(search && { search }),
     }),
     // Folders, categories and tags for each prompt's menu and the list's actions.
     getMyPromptFormOptions(),

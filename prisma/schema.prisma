@@ -99,21 +99,25 @@ model Verification {
 // ---------------------------------------------------------------------------
 
 model Prompt {
-  id          String    @id @default(cuid())
-  ownerId     String
+  id           String                   @id @default(cuid())
+  ownerId      String
   // Current title and body. Every save also writes a PromptVersion snapshot.
-  title       String
-  body        String
-  description String?
-  folderId    String?
-  categoryId  String?
-  isFavorite  Boolean   @default(false)
-  usageCount  Int       @default(0)
-  lastUsedAt  DateTime?
+  title        String
+  body         String
+  description  String?
+  folderId     String?
+  categoryId   String?
+  isFavorite   Boolean                  @default(false)
+  usageCount   Int                      @default(0)
+  lastUsedAt   DateTime?
   // Soft delete: set when moved to the trash. Filter `deletedAt: null` by default.
-  deletedAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  deletedAt    DateTime?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  // For search: the title, tag names, description and body as words. Kept up
+  // to date by database triggers (see the full_text_search migration), so the
+  // app never writes it. Optional only so Prisma can create prompts without it.
+  searchVector Unsupported("tsvector")?
 
   owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   // Deleting a folder or category never deletes prompts; they become unfiled or uncategorized.
@@ -127,6 +131,8 @@ model Prompt {
   @@index([ownerId, updatedAt(sort: Desc)])
   @@index([folderId])
   @@index([categoryId])
+  // Search.
+  @@index([searchVector], type: Gin)
 }
 
 enum PromptVersionSource {
