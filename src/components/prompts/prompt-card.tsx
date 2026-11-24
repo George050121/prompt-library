@@ -3,6 +3,7 @@ import Link from "next/link";
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { FolderOption } from "@/lib/folder-tree";
 import { excerpt } from "@/lib/format";
+import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptListItem } from "@/lib/prompts/service";
 import { resultPreview } from "@/lib/search";
 
@@ -10,7 +11,7 @@ import { CopyButton } from "./copy-button";
 import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
-import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
+import { CategoryBadge, FolderLabel, SortDetail, TagList } from "./prompt-meta";
 
 /**
  * One prompt in the library grid. The whole card opens the prompt (its title
@@ -18,14 +19,18 @@ import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
  * chips link to their tags, and a star, a copy button and a "…" menu sit in
  * its top corner, all above the stretched link, since a link can't contain others.
  * A search result highlights the words that matched, and previews the part of
- * the prompt where they are.
+ * the prompt where they are. Its corner shows what the list's sort goes by,
+ * such as when it was updated or how often it was used.
  */
 export function PromptCard({
   prompt,
+  sort = "updated",
   now,
   folders,
 }: {
   prompt: PromptListItem;
+  /** The list's sort. Search results have none: they show when it was updated. */
+  sort?: PromptSort;
   now: Date;
   /** The user's folders, for "Move to…". */
   folders: FolderOption[];
@@ -71,7 +76,12 @@ export function PromptCard({
               <CategoryBadge category={prompt.category} />
             ) : null}
             {prompt.folder ? <FolderLabel folder={prompt.folder} /> : null}
-            <UpdatedAt date={prompt.updatedAt} now={now} className="ml-auto" />
+            <SortDetail
+              prompt={prompt}
+              sort={sort}
+              now={now}
+              className="ml-auto"
+            />
           </div>
         </div>
       </div>

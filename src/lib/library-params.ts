@@ -1,8 +1,9 @@
-// The URL state of a page of prompts (the library or a folder): grid or list
-// view, the page number, on a folder's page whether to include prompts from its
-// subfolders, and on the library page its search and filters.
+// The URL state of a page of prompts (the library or a folder): its sort, grid
+// or list view, the page number, on a folder's page whether to include prompts
+// from its subfolders, and on the library page its search and filters.
 // Kept in the URL so a view can be bookmarked, shared and survives a reload.
 
+import { isPromptSort, type PromptSort } from "@/lib/prompts/schemas";
 import { normalizeSearch } from "@/lib/search";
 
 export type LibraryView = "grid" | "list";
@@ -33,6 +34,11 @@ export const NO_FILTERS: LibraryFilters = {
 export const MAX_TAG_FILTERS = 20;
 
 export type LibraryParams = {
+  /**
+   * The sort in the URL. Without one, a list uses the sort the user chose
+   * last; see getMyLibrarySort.
+   */
+  sort?: PromptSort;
   view: LibraryView;
   page: number;
   /**
@@ -65,13 +71,15 @@ function idOrNone(value: string | undefined): string | null | undefined {
 }
 
 /**
- * Reads `?view=`, `?page=` and `?subfolders=`, falling back to defaults for
- * anything invalid.
+ * Reads `?sort=`, `?view=`, `?page=` and `?subfolders=`, falling back to
+ * defaults for anything invalid. An invalid sort is left out.
  */
 export function parseLibraryParams(searchParams: SearchParams): LibraryParams {
+  const sort = first(searchParams.sort);
   const view = first(searchParams.view) === "list" ? "list" : "grid";
   const page = Number.parseInt(first(searchParams.page) ?? "", 10);
   return {
+    ...(isPromptSort(sort) && { sort }),
     view,
     page: Number.isFinite(page) && page > 0 ? page : 1,
     subfolders: first(searchParams.subfolders) === "1",
@@ -176,10 +184,12 @@ export function filterQuery(
 
 /**
  * The URL for these params on a prompt list page, the library ("/") unless
- * another path is given, such as a folder's page. Defaults are left out.
+ * another path is given, such as a folder's page. Defaults are left out. A
+ * sort is kept whenever there's one, even "updated", so a link shows the list
+ * in the same order to anyone who opens it.
  */
 export function libraryHref(
-  { view, page, subfolders, filters, search }: LibraryParams,
+  { sort, view, page, subfolders, filters, search }: LibraryParams,
   path = "/",
 ): string {
   const params = new URLSearchParams();
@@ -196,6 +206,7 @@ export function libraryHref(
     params.set("match", "all");
   }
   if (filters?.favorites) params.set("favorites", "1");
+  if (sort) params.set("sort", sort);
   if (view !== "grid") params.set("view", view);
   if (page > 1) params.set("page", String(page));
   const query = params.toString();

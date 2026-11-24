@@ -3,7 +3,8 @@ import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { categoryStyle } from "@/lib/category-colors";
-import { formatDateTime, formatRelativeTime } from "@/lib/format";
+import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
+import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptDTO } from "@/lib/prompts/service";
 import { highlightParts } from "@/lib/search";
 import { cn } from "@/lib/utils";
@@ -128,4 +129,68 @@ export function UpdatedAt({
       {formatRelativeTime(date, now)}
     </time>
   );
+}
+
+/**
+ * On a card or row, what the list's sort goes by: when the prompt was
+ * updated (also for the title sort), when it was created, how many times it
+ * was used, or when it was used last.
+ */
+export function SortDetail({
+  prompt,
+  sort,
+  now,
+  className,
+}: {
+  prompt: Pick<
+    PromptDTO,
+    "createdAt" | "updatedAt" | "usageCount" | "lastUsedAt"
+  >;
+  sort: PromptSort;
+  now: Date;
+  className?: string;
+}) {
+  const { lastUsedAt } = prompt;
+  const classes = cn("whitespace-nowrap", className);
+  switch (sort) {
+    case "created":
+      return (
+        <time
+          dateTime={prompt.createdAt.toISOString()}
+          title={`Created ${formatDateTime(prompt.createdAt)}`}
+          className={classes}
+        >
+          Created {formatRelativeTime(prompt.createdAt, now)}
+        </time>
+      );
+    case "most-used":
+      return (
+        <span
+          title={
+            lastUsedAt ? `Last used ${formatDateTime(lastUsedAt)}` : undefined
+          }
+          className={classes}
+        >
+          {prompt.usageCount > 0
+            ? `Used ${pluralize(prompt.usageCount, "time")}`
+            : "Not used yet"}
+        </span>
+      );
+    case "recently-used":
+      return lastUsedAt ? (
+        <time
+          dateTime={lastUsedAt.toISOString()}
+          title={`Last used ${formatDateTime(lastUsedAt)}`}
+          className={classes}
+        >
+          Used {formatRelativeTime(lastUsedAt, now)}
+        </time>
+      ) : (
+        <span className={classes}>Not used yet</span>
+      );
+    default:
+      return (
+        <UpdatedAt date={prompt.updatedAt} now={now} className={className} />
+      );
+  }
 }

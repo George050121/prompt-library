@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
 import type { PromptFormOptions } from "@/lib/prompts/form-values";
+import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptListItem } from "@/lib/prompts/service";
 import { resultPreview } from "@/lib/search";
 import { toggleSelection } from "@/lib/selection";
@@ -14,7 +15,7 @@ import { CopyButton } from "./copy-button";
 import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
-import { CategoryBadge, FolderLabel, TagList, UpdatedAt } from "./prompt-meta";
+import { CategoryBadge, FolderLabel, SortDetail, TagList } from "./prompt-meta";
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
@@ -31,14 +32,18 @@ const checkboxClass =
  * range) brings up a bar of actions for them. Rows can be dragged onto a
  * sidebar folder; dragging a checked row takes all the checked ones. A search
  * result highlights the words that matched, and its second line shows the
- * part of the prompt where they are.
+ * part of the prompt where they are. Each row ends with what the list's sort
+ * goes by, such as when it was updated or how often it was used.
  */
 export function PromptList({
   prompts,
+  sort = "updated",
   now,
   options,
 }: {
   prompts: PromptListItem[];
+  /** The list's sort. Search results have none: they show when it was updated. */
+  sort?: PromptSort;
   now: Date;
   /** The user's folders, categories and tags, for the actions. */
   options: PromptFormOptions;
@@ -141,10 +146,11 @@ export function PromptList({
                     {prompt.folder ? (
                       <FolderLabel folder={prompt.folder} />
                     ) : null}
-                    <UpdatedAt
-                      date={prompt.updatedAt}
+                    <SortDetail
+                      prompt={prompt}
+                      sort={sort}
                       now={now}
-                      className="md:w-24 md:text-right"
+                      className="md:min-w-24 md:text-right"
                     />
                   </div>
                 </div>

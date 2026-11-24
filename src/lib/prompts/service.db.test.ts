@@ -16,6 +16,7 @@ import {
   getPrompt,
   getPromptDetails,
   getPromptFormOptions,
+  getLibrarySort,
   getPromptHistory,
   InvalidReferenceError,
   listPrompts,
@@ -27,6 +28,7 @@ import {
   restorePrompt,
   restorePrompts,
   restoreVersion,
+  setLibrarySort,
   setPromptFavorite,
   setPromptsCategory,
   updatePrompt,
@@ -358,6 +360,110 @@ describe("listPrompts", () => {
     expect(titles(await list(carol.user.id, { favoritesOnly: true }))).toEqual([
       "Apple",
     ]);
+  });
+});
+
+describe("listPrompts by use", () => {
+  let dave: Fixture;
+  const HOUR = 60 * 60 * 1000;
+
+  beforeAll(async () => {
+    dave = await createUserWithLibrary("Dave");
+    // Created one after another, so the never-used ones are ordered too.
+    const ids: Record<string, string> = {};
+    for (const title of ["Apple", "Banana", "Cherry", "Date", "Elder"]) {
+      ids[title] = (
+        await createPrompt(dave.user.id, { title, body: `${title} body` })
+      ).id;
+    }
+    // Uses as they'd be counted, set directly so the times are known.
+    const used = (title: string, count: number, hoursAgo: number) =>
+      prisma.$executeRaw`
+        UPDATE "Prompt"
+        SET "usageCount" = ${count},
+            "lastUsedAt" = ${new Date(Date.now() - hoursAgo * HOUR)}
+        WHERE "id" = ${ids[title]}`;
+    await used("Apple", 3, 48);
+    await used("Banana", 7, 72);
+    await used("Cherry", 3, 1);
+    // Date and Elder were never used.
+  });
+
+  afterAll(async () => {
+    await prisma.user.delete({ where: { id: dave.user.id } });
+  });
+
+  const titles = (page: { items: { title: string }[] }) =>
+    page.items.map((item) => item.title);
+
+  it("puts the most used first, the one used last first among equals", async () => {
+    expect(titles(await list(dave.user.id, { sort: "most-used" }))).toEqual([
+      "Banana",
+      "Cherry",
+      "Apple",
+      "Elder",
+      "Date",
+    ]);
+  });
+
+  it("puts the most recently used first", async () => {
+    expect(titles(await list(dave.user.id, { sort: "recently-used" }))).toEqual(
+      ["Cherry", "Apple", "Banana", "Elder", "Date"],
+    );
+  });
+
+  it("puts prompts never used last, most recently updated first", async () => {
+    const [first, second] = await Promise.all([
+      list(dave.user.id, { sort: "recently-used", pageSize: 3 }),
+      list(dave.user.id, { sort: "recently-used", pageSize: 3, page: 2 }),
+    ]);
+    expect(titles(first)).toEqual(["Cherry", "Apple", "Banana"]);
+    expect(titles(second)).toEqual(["Elder", "Date"]);
+  });
+
+  it("moves a prompt up when it's copied", async () => {
+    const date = (await list(dave.user.id)).items.find(
+      (item) => item.title === "Date",
+    );
+    await recordPromptUse(dave.user.id, date!.id);
+    expect(titles(await list(dave.user.id, { sort: "recently-used" }))[0]).toBe(
+      "Date",
+    );
+    // Used once: after the prompts used more, before those never used.
+    expect(titles(await list(dave.user.id, { sort: "most-used" }))).toEqual([
+      "Banana",
+      "Cherry",
+      "Apple",
+      "Date",
+      "Elder",
+    ]);
+  });
+});
+
+describe("the remembered sort", () => {
+  it("is nothing until the user chooses one", async () => {
+    const erin = await createUserWithLibrary("Erin");
+    try {
+      expect(await getLibrarySort(erin.user.id)).toBeUndefined();
+    } finally {
+      await prisma.user.delete({ where: { id: erin.user.id } });
+    }
+  });
+
+  it("is the sort the user chose last, theirs alone", async () => {
+    await setLibrarySort(alice.user.id, "title");
+    await setLibrarySort(alice.user.id, "most-used");
+    await setLibrarySort(bob.user.id, "created");
+    expect(await getLibrarySort(alice.user.id)).toBe("most-used");
+    expect(await getLibrarySort(bob.user.id)).toBe("created");
+  });
+
+  it("is ignored if it's a sort that no longer exists", async () => {
+    await prisma.user.update({
+      where: { id: alice.user.id },
+      data: { librarySort: "oldest" },
+    });
+    expect(await getLibrarySort(alice.user.id)).toBeUndefined();
   });
 });
 

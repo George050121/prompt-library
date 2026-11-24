@@ -28,6 +28,15 @@ export async function listMyPrompts(input: ListPromptsInput = {}) {
 }
 
 /**
+ * The sort the signed-in user chose last for their prompt lists, or undefined.
+ * Cached for the rest of the request.
+ */
+export const getMyLibrarySort = cache(async () => {
+  const { id: userId } = await requireUser();
+  return service.getLibrarySort(userId);
+});
+
+/**
  * The signed-in user's folders, categories and tags, for the prompt form, the
  * list's menus and the library's filters. Cached for the rest of the request.
  */

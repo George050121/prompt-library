@@ -6,19 +6,30 @@ import {
   libraryHref,
   type TagMatch,
 } from "@/lib/library-params";
-import { getMyPromptFormOptions, listMyPrompts } from "@/lib/prompts/queries";
+import {
+  getMyLibrarySort,
+  getMyPromptFormOptions,
+  listMyPrompts,
+} from "@/lib/prompts/queries";
+import {
+  DEFAULT_PROMPT_SORT,
+  PROMPT_SORTS,
+  type PromptSort,
+} from "@/lib/prompts/schemas";
 
 import { Pagination, ViewToggle } from "./library-controls";
 import { PromptCard } from "./prompt-card";
 import { PromptList } from "./prompt-list";
+import { SortMenu } from "./sort-menu";
 
 const PAGE_SIZE = 24;
 
 /**
- * A page of the signed-in user's prompts as a grid or list, with paging: the
- * whole library (perhaps searched and filtered), one folder's, category's or
- * tag's prompts, or the prompts in no folder. Reads the session, so it must
- * sit inside <Suspense>.
+ * A page of the signed-in user's prompts as a grid or list, sorted, with
+ * paging: the whole library (perhaps searched and filtered), one folder's,
+ * category's or tag's prompts, or the prompts in no folder. It's sorted by the
+ * URL's sort, or else the one the user chose last; search results come best
+ * match first instead. Reads the session, so it must sit inside <Suspense>.
  */
 export async function PromptLibrary({
   params,
@@ -66,8 +77,13 @@ export async function PromptLibrary({
   /** What to show when there are no prompts (or none match). */
   empty: React.ReactNode;
 }) {
+  // A search's results come best match first, so they have no sort.
+  const sort = search
+    ? undefined
+    : (params.sort ?? (await getMyLibrarySort()) ?? DEFAULT_PROMPT_SORT);
   const [result, options] = await Promise.all([
     listMyPrompts({
+      ...(sort && { sort }),
       page: params.page,
       pageSize: PAGE_SIZE,
       ...(folderId !== undefined && { folderId }),
@@ -108,6 +124,9 @@ export async function PromptLibrary({
         </p>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {controls}
+          {sort ? (
+            <SortMenu sort={sort} hrefs={sortHrefs(params, path)} />
+          ) : null}
           <ViewToggle params={params} path={path} />
         </div>
       </div>
@@ -116,12 +135,22 @@ export async function PromptLibrary({
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {result.items.map((prompt) => (
             <li key={prompt.id}>
-              <PromptCard prompt={prompt} now={now} folders={options.folders} />
+              <PromptCard
+                prompt={prompt}
+                sort={sort}
+                now={now}
+                folders={options.folders}
+              />
             </li>
           ))}
         </ul>
       ) : (
-        <PromptList prompts={result.items} now={now} options={options} />
+        <PromptList
+          prompts={result.items}
+          sort={sort}
+          now={now}
+          options={options}
+        />
       )}
 
       <Pagination
@@ -132,4 +161,17 @@ export async function PromptLibrary({
       />
     </div>
   );
+}
+
+/** The list's URL with each sort, back on the first page. */
+function sortHrefs(
+  params: LibraryParams,
+  path: string,
+): Record<PromptSort, string> {
+  return Object.fromEntries(
+    PROMPT_SORTS.map((sort) => [
+      sort,
+      libraryHref({ ...params, sort, page: 1 }, path),
+    ]),
+  ) as Record<PromptSort, string>;
 }
