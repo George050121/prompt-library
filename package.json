@@ -22,7 +22,8 @@
     "postdb:migrate": "prisma generate",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "optimizer:fixtures": "tsx --conditions=react-server scripts/optimize-fixtures.ts"
   },
   "engines": {
     "node": ">=22.12.0"

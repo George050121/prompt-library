@@ -7,9 +7,10 @@ import { readClaudeConfig } from "./config";
 // The one way the app calls Claude. Server-only: the API key never reaches the
 // browser, and importing this from a client component fails the build.
 //
-// Every AI feature goes through askClaude, which handles errors, refusals and
-// the usage log in one place and returns either Claude's answer or a message
-// the UI can show as it is.
+// Every AI feature goes through askClaude (for text) or askClaudeFor (for an
+// answer in a JSON shape), which handle errors, refusals and the usage log in
+// one place and return either Claude's answer or a message the UI can show as
+// it is.
 
 type BetaMessage = Anthropic.Beta.BetaMessage;
 
@@ -64,8 +65,17 @@ export type ClaudeUsage = {
   cacheReadTokens: number;
 };
 
-export type ClaudeReply = {
-  text: string;
+/**
+ * The JSON shape of a structured answer and how to read it: for example
+ * betaZodOutputFormat(schema) from "@anthropic-ai/sdk/helpers/beta/zod".
+ */
+export type ClaudeOutputFormat<T> = Anthropic.Beta.BetaJSONOutputFormat & {
+  parse(content: string): T;
+};
+
+export type ClaudeReply<T = string> = {
+  /** The answer: its text, or with askClaudeFor, the parsed JSON. */
+  output: T;
   /** The model that answered: a fallback model, if it took over. */
   model: string;
   usage: ClaudeUsage;
@@ -85,11 +95,16 @@ export const CLAUDE_ERROR_MESSAGES = {
 
 export type ClaudeErrorKind = keyof typeof CLAUDE_ERROR_MESSAGES;
 
-export type ClaudeResult =
-  | { ok: true; reply: ClaudeReply }
-  | { ok: false; error: ClaudeErrorKind; message: string };
+export type ClaudeFailure = {
+  ok: false;
+  error: ClaudeErrorKind;
+  message: string;
+};
 
-const failure = (error: ClaudeErrorKind): ClaudeResult => ({
+export type ClaudeResult<T = string> =
+  { ok: true; reply: ClaudeReply<T> } | ClaudeFailure;
+
+const failure = (error: ClaudeErrorKind): ClaudeFailure => ({
   ok: false,
   error,
   message: CLAUDE_ERROR_MESSAGES[error],
@@ -103,21 +118,66 @@ const REFUSAL_FALLBACK = "server-side-fallback-2026-07-01";
  * Asks Claude and returns its answer, or which way it failed with a message
  * for the UI. The usage of every answered request is logged, refused ones too.
  * Errors that aren't the API's (bugs) are thrown.
- *
- * Streams under the hood, which keeps a long answer clear of request timeouts,
- * and waits for the whole message.
  */
 export async function askClaude(
   request: ClaudeRequest,
-  { client, model }: ClaudeClient = getClaude(),
+  claude: ClaudeClient = getClaude(),
 ): Promise<ClaudeResult> {
+  const sent = await send(request, undefined, claude);
+  if (!sent.ok) return sent;
+  return { ok: true, reply: replyOf(sent.message, answerText(sent.message)) };
+}
+
+/**
+ * Like askClaude, for an answer in a JSON shape. The API holds Claude to the
+ * shape, so the answer always fits it unless it was cut off or refused; those
+ * come back as failures, and so does anything that still doesn't parse.
+ */
+export async function askClaudeFor<T>(
+  request: ClaudeRequest,
+  format: ClaudeOutputFormat<T>,
+  claude: ClaudeClient = getClaude(),
+): Promise<ClaudeResult<T>> {
+  const sent = await send(request, format, claude);
+  if (!sent.ok) return sent;
+  let output: T;
+  try {
+    // Parsed here rather than by the SDK, which would also try the text of a
+    // model that declined before a fallback model took over.
+    output = format.parse(answerText(sent.message));
+  } catch (error) {
+    console.error(
+      `[claude] ${request.feature}: the answer doesn't fit its JSON shape`,
+      error instanceof Error ? error.message : error,
+    );
+    return failure("failed");
+  }
+  return { ok: true, reply: replyOf(sent.message, output) };
+}
+
+/**
+ * Sends a request and returns Claude's finished message, or why there isn't
+ * one. Streams under the hood, which keeps a long answer clear of request
+ * timeouts, and waits for the whole message.
+ */
+async function send(
+  request: ClaudeRequest,
+  format: Anthropic.Beta.BetaJSONOutputFormat | undefined,
+  { client, model }: ClaudeClient,
+): Promise<{ ok: true; message: BetaMessage } | ClaudeFailure> {
   let message: BetaMessage;
   try {
     message = await client.beta.messages
       .stream({
         model,
         max_tokens: request.maxTokens,
-        output_config: { effort: request.effort },
+        output_config: {
+          effort: request.effort,
+          // Only the shape: the parse function stays here (see askClaudeFor).
+          ...(format && {
+            format: { type: format.type, schema: format.schema },
+          }),
+        },
         ...(request.system !== undefined && { system: request.system }),
         messages: request.messages,
         betas: [REFUSAL_FALLBACK],
@@ -136,14 +196,7 @@ export async function askClaude(
   switch (message.stop_reason) {
     case "end_turn":
     case "stop_sequence":
-      return {
-        ok: true,
-        reply: {
-          text: answerText(message),
-          model: message.model,
-          usage: usageOf(message),
-        },
-      };
+      return { ok: true, message };
     case "refusal":
       // Every model in the fallback chain declined. The category is only
       // informational, and can be missing.
@@ -162,6 +215,10 @@ export async function askClaude(
       );
       return failure("failed");
   }
+}
+
+function replyOf<T>(message: BetaMessage, output: T): ClaudeReply<T> {
+  return { output, model: message.model, usage: usageOf(message) };
 }
 
 /**
