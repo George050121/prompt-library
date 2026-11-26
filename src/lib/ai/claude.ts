@@ -61,6 +61,12 @@ export type ClaudeRequest = {
   maxTokens: number;
   system?: string;
   /**
+   * Cache the system prompt, for one that's the same on every call: repeat
+   * calls within a few minutes read it from the cache at a tenth of the
+   * price. It must be at least 512 tokens long to be cached.
+   */
+  cacheSystem?: boolean;
+  /**
    * The conversation, ending with the user's turn: current models don't take
    * a prefilled assistant turn.
    */
@@ -196,7 +202,17 @@ async function send(
             format: { type: format.type, schema: format.schema },
           }),
         },
-        ...(request.system !== undefined && { system: request.system }),
+        ...(request.system !== undefined && {
+          system: request.cacheSystem
+            ? [
+                {
+                  type: "text" as const,
+                  text: request.system,
+                  cache_control: { type: "ephemeral" as const },
+                },
+              ]
+            : request.system,
+        }),
         messages: request.messages,
         betas: [REFUSAL_FALLBACK],
         fallbacks: "default",
