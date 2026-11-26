@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   askClaude,
+  askClaudeFor,
   isClaudeSetUp,
   CLAUDE_ERROR_MESSAGES,
   type ClaudeClient,
@@ -117,7 +118,7 @@ describe("askClaude", () => {
     expect(result).toEqual({
       ok: true,
       reply: {
-        text: "A clearer prompt.",
+        output: "A clearer prompt.",
         model: "claude-opus-5-5",
         usage: {
           inputTokens: 120,
@@ -174,7 +175,7 @@ describe("askClaude", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      reply: { text: "Here's the prompt.", model: "claude-opus-4-8" },
+      reply: { output: "Here's the prompt.", model: "claude-opus-4-8" },
     });
     expect(loggedUsage()).toMatchObject({
       model: "claude-opus-4-8",
@@ -289,6 +290,43 @@ describe("askClaude", () => {
     expect(error).toHaveBeenCalledWith(
       "[claude] optimize: failed",
       expect.stringContaining('"status":401'),
+    );
+  });
+
+  it("reads a JSON answer from the model that finished it", async () => {
+    const format = {
+      type: "json_schema" as const,
+      schema: { type: "object" },
+      parse: (content: string) => JSON.parse(content) as { answer: string },
+    };
+    const { claude, stream } = fakeClaude(
+      reply({
+        content: [
+          // Cut short when the first model declined: not valid JSON.
+          { type: "text", text: '{"answer": "Sure', citations: null },
+          {
+            type: "fallback",
+            from: { model: "claude-opus-5-5" },
+            to: { model: "claude-opus-4-8" },
+            trigger: { type: "refusal" },
+          },
+          { type: "text", text: '{"answer": "Here it is."}', citations: null },
+        ],
+      } as unknown as Partial<BetaMessage>),
+    );
+
+    expect(await askClaudeFor(request, format, claude)).toMatchObject({
+      ok: true,
+      reply: { output: { answer: "Here it is." } },
+    });
+    // Only the shape goes to the API.
+    expect(stream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        output_config: {
+          effort: "low",
+          format: { type: "json_schema", schema: { type: "object" } },
+        },
+      }),
     );
   });
 
