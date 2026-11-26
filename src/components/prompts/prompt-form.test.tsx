@@ -14,6 +14,9 @@ vi.mock("@/lib/prompts/actions", () => ({
   createPromptAction: vi.fn(),
   updatePromptAction: vi.fn(),
 }));
+vi.mock("@/lib/optimizations/actions", () => ({
+  optimizePromptAction: vi.fn(),
+}));
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -58,13 +61,14 @@ function renderCreate() {
   return render(<PromptForm options={options} cancelHref="/" />);
 }
 
-function renderEdit() {
+function renderEdit({ aiReady = false } = {}) {
   return render(
     <PromptForm
       promptId="p1"
       initialValues={saved}
       options={options}
       cancelHref="/prompts/p1"
+      aiReady={aiReady}
     />,
   );
 }
@@ -72,6 +76,10 @@ function renderEdit() {
 describe("creating a prompt", () => {
   it("labels every field", () => {
     renderCreate();
+    // There's nothing saved to optimize yet.
+    expect(
+      screen.queryByRole("button", { name: "Optimize" }),
+    ).not.toBeInTheDocument();
     for (const name of ["Title", "Prompt", "Description (optional)"]) {
       expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
     }
@@ -311,6 +319,27 @@ describe("editing a prompt", () => {
     renderEdit();
     fireEvent.keyDown(window, { key: "s", ctrlKey: true });
     expect(updateAction).not.toHaveBeenCalled();
+  });
+
+  it("offers to optimize the saved version, once changes are saved", async () => {
+    const user = userEvent.setup();
+    renderEdit({ aiReady: true });
+    const optimize = screen.getByRole("button", { name: "Optimize" });
+    expect(optimize).toBeEnabled();
+
+    await user.type(screen.getByRole("textbox", { name: "Prompt" }), "!");
+
+    expect(optimize).toBeDisabled();
+    expect(optimize).toHaveAccessibleDescription(
+      "Save your changes to optimize",
+    );
+  });
+
+  it("says when the AI features aren't set up", () => {
+    renderEdit();
+    const optimize = screen.getByRole("button", { name: "Optimize" });
+    expect(optimize).toBeDisabled();
+    expect(optimize).toHaveAccessibleDescription("AI features aren't set up");
   });
 });
 

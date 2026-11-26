@@ -6,6 +6,7 @@ import { Suspense } from "react";
 
 import { PromptForm } from "@/components/prompts/prompt-form";
 import { PromptFormSkeleton } from "@/components/prompts/prompt-form-skeleton";
+import { isClaudeSetUp } from "@/lib/ai/claude";
 import { toFormValues } from "@/lib/prompts/form-values";
 import { getMyPrompt, getMyPromptFormOptions } from "@/lib/prompts/queries";
 
@@ -53,6 +54,7 @@ async function EditPrompt({
         initialValues={toFormValues(prompt)}
         options={options}
         cancelHref={`/prompts/${prompt.id}`}
+        aiReady={isClaudeSetUp()}
       />
     </>
   );

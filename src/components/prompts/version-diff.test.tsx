@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { diffText } from "@/lib/prompts/diff";
 
-import { VersionDiff } from "./version-diff";
+import { DiffLines, VersionDiff } from "./version-diff";
 
 const before = { version: 1, title: "Weekly plan" };
 const after = { version: 3, title: "Weekly plan v2" };
@@ -72,5 +72,27 @@ describe("VersionDiff", () => {
     expect(split).not.toBeNull();
     expect(split?.querySelectorAll("del")).toHaveLength(1);
     expect(split?.querySelectorAll("ins")).toHaveLength(2);
+  });
+});
+
+describe("DiffLines", () => {
+  const columns: [string, string] = ["Original (version 2)", "Optimized"];
+
+  it("labels the two columns side by side", () => {
+    const { container } = render(
+      <DiffLines diff={diffText("A", "B")} view="split" columns={columns} />,
+    );
+
+    const split = container.querySelector('[data-view="split"]');
+    expect(split).toHaveTextContent(/^Original \(version 2\)Optimized/);
+  });
+
+  it("says which text is which inline", () => {
+    render(
+      <DiffLines diff={diffText("A", "B")} view="inline" columns={columns} />,
+    );
+
+    expect(screen.getByText("Original (version 2)")).toBeInTheDocument();
+    expect(screen.getByText("Optimized")).toBeInTheDocument();
   });
 });
