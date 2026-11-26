@@ -2,7 +2,11 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 
-import { readClaudeConfig } from "./config";
+import {
+  hasClaudeApiKey,
+  MissingApiKeyError,
+  readClaudeConfig,
+} from "./config";
 
 // The one way the app calls Claude. Server-only: the API key never reaches the
 // browser, and importing this from a client component fails the build.
@@ -29,6 +33,14 @@ export function getClaude(): ClaudeClient {
     shared = { client: new Anthropic({ apiKey }), model };
   }
   return shared;
+}
+
+/**
+ * Whether the AI features can run: false without an API key. For server
+ * components deciding whether to offer an AI button.
+ */
+export function isClaudeSetUp(): boolean {
+  return hasClaudeApiKey();
 }
 
 /** How hard Claude thinks before answering. Set it for each feature. */
@@ -91,6 +103,8 @@ export const CLAUDE_ERROR_MESSAGES = {
   cut_off:
     "Claude's answer was too long and got cut off. Try again with a shorter prompt.",
   failed: "Something went wrong while asking Claude. Try again later.",
+  not_set_up:
+    "The AI features aren't set up yet: the server needs an Anthropic API key.",
 } as const;
 
 export type ClaudeErrorKind = keyof typeof CLAUDE_ERROR_MESSAGES;
@@ -121,7 +135,7 @@ const REFUSAL_FALLBACK = "server-side-fallback-2026-07-01";
  */
 export async function askClaude(
   request: ClaudeRequest,
-  claude: ClaudeClient = getClaude(),
+  claude?: ClaudeClient,
 ): Promise<ClaudeResult> {
   const sent = await send(request, undefined, claude);
   if (!sent.ok) return sent;
@@ -136,7 +150,7 @@ export async function askClaude(
 export async function askClaudeFor<T>(
   request: ClaudeRequest,
   format: ClaudeOutputFormat<T>,
-  claude: ClaudeClient = getClaude(),
+  claude?: ClaudeClient,
 ): Promise<ClaudeResult<T>> {
   const sent = await send(request, format, claude);
   if (!sent.ok) return sent;
@@ -157,14 +171,18 @@ export async function askClaudeFor<T>(
 
 /**
  * Sends a request and returns Claude's finished message, or why there isn't
- * one. Streams under the hood, which keeps a long answer clear of request
- * timeouts, and waits for the whole message.
+ * one. Without an API key, that's "not set up". Streams under the hood, which
+ * keeps a long answer clear of request timeouts, and waits for the whole
+ * message.
  */
 async function send(
   request: ClaudeRequest,
   format: Anthropic.Beta.BetaJSONOutputFormat | undefined,
-  { client, model }: ClaudeClient,
+  claude: ClaudeClient | undefined,
 ): Promise<{ ok: true; message: BetaMessage } | ClaudeFailure> {
+  const setUp = claude ?? claudeIfSetUp(request.feature);
+  if (!setUp) return failure("not_set_up");
+  const { client, model } = setUp;
   let message: BetaMessage;
   try {
     message = await client.beta.messages
@@ -219,6 +237,17 @@ async function send(
 
 function replyOf<T>(message: BetaMessage, output: T): ClaudeReply<T> {
   return { output, model: message.model, usage: usageOf(message) };
+}
+
+/** The shared client, or undefined without an API key. */
+function claudeIfSetUp(feature: string): ClaudeClient | undefined {
+  try {
+    return getClaude();
+  } catch (error) {
+    if (!(error instanceof MissingApiKeyError)) throw error;
+    console.warn(`[claude] ${feature}: not set up (no ANTHROPIC_API_KEY)`);
+    return undefined;
+  }
 }
 
 /**

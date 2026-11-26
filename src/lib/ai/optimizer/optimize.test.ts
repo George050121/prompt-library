@@ -24,6 +24,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 type StreamParams = Record<string, unknown> & {
@@ -108,6 +109,16 @@ describe("optimizePrompt", () => {
       "[claude] usage",
       expect.stringContaining('"feature":"optimize@v1"'),
     );
+  });
+
+  it("says the AI features aren't set up without an API key", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+
+    expect(await optimizePrompt({ body: "Say hi." })).toMatchObject({
+      ok: false,
+      error: "not_set_up",
+    });
   });
 
   it("fails clearly when the answer doesn't fit the shape", async () => {

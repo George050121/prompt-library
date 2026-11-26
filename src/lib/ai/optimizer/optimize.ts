@@ -5,7 +5,6 @@ import {
   askClaudeFor,
   type ClaudeClient,
   type ClaudeResult,
-  getClaude,
 } from "@/lib/ai/claude";
 
 import {
@@ -74,11 +73,12 @@ export function optimizerMessage({
 
 /**
  * Asks Claude to optimize a prompt. Thinks at medium effort: enough to judge
- * what a prompt needs without making the author wait long.
+ * what a prompt needs without making the author wait long. Without an API key,
+ * the result says the AI features aren't set up.
  */
 export function optimizePrompt(
   input: OptimizerInput,
-  claude: ClaudeClient = getClaude(),
+  claude?: ClaudeClient,
 ): Promise<ClaudeResult<OptimizerResult>> {
   return askClaudeFor(
     {
