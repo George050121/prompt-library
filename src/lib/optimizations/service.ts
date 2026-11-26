@@ -1,6 +1,11 @@
 import "server-only";
 
 import type {
+  OptimizationRun,
+  OptimizationStatus,
+  Prisma,
+} from "@/generated/prisma/client";
+import type {
   ClaudeClient,
   ClaudeErrorKind,
   ClaudeReply,
@@ -9,12 +14,13 @@ import type {
 import {
   optimizePrompt,
   type OptimizerResult,
+  optimizerResultSchema,
   placeholderChanges,
 } from "@/lib/ai/optimizer/optimize";
 import { prisma } from "@/lib/db";
 import { PromptNotFoundError } from "@/lib/prompts/service";
 
-import { OPTIMIZE_MAX_LENGTH } from "./schemas";
+import { OPTIMIZE_MAX_LENGTH, tooLongToOptimize } from "./schemas";
 
 // Optimizing a prompt: Claude rewrites its current version, and the result is
 // saved as a pending run for the user to accept, edit or discard (PRO-32).
@@ -46,6 +52,15 @@ export type OptimizationDTO = {
   /** Text in double braces the optimized prompt added, such as new variables. */
   addedVariables: string[];
   createdAt: Date;
+};
+
+/** A run with what the review screen shows alongside it. */
+export type OptimizationReview = OptimizationDTO & {
+  status: OptimizationStatus;
+  /** The version that was optimized. */
+  original: { title: string; body: string };
+  /** The prompt as it is now, which may have moved past the original. */
+  prompt: { title: string; currentVersion: number };
 };
 
 export type OptimizeOutcome =
@@ -86,7 +101,7 @@ export async function optimizePromptVersion(
     return {
       ok: false,
       error: "too_long",
-      message: `This prompt is ${version.body.length.toLocaleString("en")} characters long, and the optimizer takes up to ${OPTIMIZE_MAX_LENGTH.toLocaleString("en")}. Shorten it, or optimize it in parts.`,
+      message: tooLongToOptimize(version.body.length),
     };
   }
 
@@ -103,18 +118,14 @@ export async function optimizePromptVersion(
   if (!first.ok) return first;
   let { reply } = first;
   let usage = reply.usage;
-  let missing = lost(reply);
+  const missing = lost(reply);
 
   if (missing.length > 0) {
     const second = await optimizePrompt({ ...input, keep: missing }, claude);
     // If the second try fails, the first answer still stands, with a warning.
     if (second.ok) {
       usage = addUsage(usage, second.reply.usage);
-      const secondMissing = lost(second.reply);
-      if (secondMissing.length <= missing.length) {
-        reply = second.reply;
-        missing = secondMissing;
-      }
+      if (lost(second.reply).length <= missing.length) reply = second.reply;
     }
   }
 
@@ -135,27 +146,79 @@ export async function optimizePromptVersion(
     },
   });
 
-  return {
-    ok: true,
-    data: {
-      id: run.id,
-      promptId,
-      inputVersion: version.version,
-      goal: run.goal,
-      optimizedPrompt,
-      summary,
-      changes,
-      model: run.model,
-      usage: {
-        inputTokens: run.inputTokens,
-        outputTokens: run.outputTokens,
-        cachedTokens: run.cachedTokens,
+  return { ok: true, data: toDTO(run, version) };
+}
+
+/**
+ * One of the owner's optimization runs for a prompt not in the trash, with
+ * the version it started from and the prompt as it is now, or null.
+ */
+export async function getOptimization(
+  ownerId: string,
+  promptId: string,
+  runId: string,
+): Promise<OptimizationReview | null> {
+  const run = await prisma.optimizationRun.findFirst({
+    where: { id: runId, promptId, ownerId, prompt: { deletedAt: null } },
+    include: {
+      inputVersion: { select: { version: true, title: true, body: true } },
+      prompt: {
+        select: {
+          title: true,
+          versions: {
+            orderBy: { version: "desc" },
+            take: 1,
+            select: { version: true },
+          },
+        },
       },
-      lostVariables: missing,
-      addedVariables: placeholderChanges(version.body, optimizedPrompt).added,
-      createdAt: run.createdAt,
+    },
+  });
+  if (!run) return null;
+  const { inputVersion, prompt } = run;
+  return {
+    ...toDTO(run, inputVersion),
+    status: run.status,
+    original: { title: inputVersion.title, body: inputVersion.body },
+    prompt: {
+      title: prompt.title,
+      currentVersion: prompt.versions[0]?.version ?? inputVersion.version,
     },
   };
+}
+
+function toDTO(
+  run: OptimizationRun,
+  inputVersion: { version: number; body: string },
+): OptimizationDTO {
+  const { missing, added } = placeholderChanges(
+    inputVersion.body,
+    run.optimizedBody,
+  );
+  return {
+    id: run.id,
+    promptId: run.promptId,
+    inputVersion: inputVersion.version,
+    goal: run.goal,
+    optimizedPrompt: run.optimizedBody,
+    summary: run.summary,
+    changes: savedChanges(run.changes),
+    model: run.model,
+    usage: {
+      inputTokens: run.inputTokens,
+      outputTokens: run.outputTokens,
+      cachedTokens: run.cachedTokens,
+    },
+    lostVariables: missing,
+    addedVariables: added,
+    createdAt: run.createdAt,
+  };
+}
+
+/** The changes saved with a run. Anything unreadable shows as no changes. */
+function savedChanges(json: Prisma.JsonValue): OptimizerResult["changes"] {
+  const parsed = optimizerResultSchema.shape.changes.safeParse(json);
+  return parsed.success ? parsed.data : [];
 }
 
 function addUsage(a: ClaudeUsage, b: ClaudeUsage): ClaudeUsage {

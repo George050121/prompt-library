@@ -124,12 +124,24 @@ function SplitCell({
   );
 }
 
-function SplitDiff({ diff }: { diff: TextDiff }) {
+function SplitDiff({
+  diff,
+  columns,
+}: {
+  diff: TextDiff;
+  columns?: DiffColumns;
+}) {
   return (
     <div
       data-view="split"
       className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] font-mono text-sm leading-relaxed"
     >
+      {columns ? (
+        <div className="contents font-sans text-xs font-medium text-muted-foreground">
+          <span className="col-start-2 pb-1">{columns[0]}</span>
+          <span className="col-start-4 pb-1">{columns[1]}</span>
+        </div>
+      ) : null}
       {diff.rows.map((row, index) => (
         <div key={index} className="contents">
           <SplitCell line={row.before} number={row.before?.beforeNumber} />
@@ -137,6 +149,70 @@ function SplitDiff({ diff }: { diff: TextDiff }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Which text is which in the inline view, where they share one column. */
+function InlineLegend({ columns }: { columns: DiffColumns }) {
+  return (
+    <p className="flex flex-wrap gap-x-4 px-4 pb-1 text-xs font-medium text-muted-foreground">
+      <span>
+        <span aria-hidden className="text-red-700">
+          −{" "}
+        </span>
+        {columns[0]}
+      </span>
+      <span>
+        <span aria-hidden className="text-emerald-700">
+          +{" "}
+        </span>
+        {columns[1]}
+      </span>
+    </p>
+  );
+}
+
+/** Names for the older and newer text, such as "Original" and "Optimized". */
+export type DiffColumns = [before: string, after: string];
+
+/** "+3 −1 lines": how many lines were added and removed. */
+export function DiffStats({ diff }: { diff: TextDiff }) {
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums">
+      <span className="text-emerald-700">+{diff.added}</span>{" "}
+      <span className="text-red-700">−{diff.removed}</span>{" "}
+      {diff.added + diff.removed === 1 ? "line" : "lines"}
+    </span>
+  );
+}
+
+/**
+ * The lines of two texts with what changed marked, inline or side by side.
+ * Side by side needs room, so small screens always get the inline view.
+ */
+export function DiffLines({
+  diff,
+  view,
+  columns,
+}: {
+  diff: TextDiff;
+  view: HistoryView;
+  columns?: DiffColumns;
+}) {
+  const inline = (
+    <>
+      {columns ? <InlineLegend columns={columns} /> : null}
+      <InlineDiff lines={diff.lines} />
+    </>
+  );
+  if (view === "inline") return inline;
+  return (
+    <>
+      <div className="max-md:hidden">
+        <SplitDiff diff={diff} columns={columns} />
+      </div>
+      <div className="md:hidden">{inline}</div>
+    </>
   );
 }
 
@@ -163,8 +239,7 @@ function TitleChange({ before, after }: { before: string; after: string }) {
 
 /**
  * The changes between two versions: their titles, if they differ, then the
- * prompt text inline or side by side. Side by side needs room, so small
- * screens always get the inline view.
+ * prompt text inline or side by side.
  */
 export function VersionDiff({
   before,
@@ -185,11 +260,7 @@ export function VersionDiff({
         <span className="font-medium">
           Changes from version {before.version} to version {after.version}
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          <span className="text-emerald-700">+{diff.added}</span>{" "}
-          <span className="text-red-700">−{diff.removed}</span>{" "}
-          {diff.added + diff.removed === 1 ? "line" : "lines"}
-        </span>
+        <DiffStats diff={diff} />
       </div>
       {unchanged ? (
         <p className="px-4 py-6 text-center text-sm text-muted-foreground">
@@ -201,18 +272,7 @@ export function VersionDiff({
             <TitleChange before={before.title} after={after.title} />
           ) : null}
           <div className="py-2">
-            {view === "split" ? (
-              <>
-                <div className="max-md:hidden">
-                  <SplitDiff diff={diff} />
-                </div>
-                <div className="md:hidden">
-                  <InlineDiff lines={diff.lines} />
-                </div>
-              </>
-            ) : (
-              <InlineDiff lines={diff.lines} />
-            )}
+            <DiffLines diff={diff} view={view} />
           </div>
         </>
       )}

@@ -22,7 +22,11 @@ import {
 } from "@/lib/prompts/service";
 
 import { OPTIMIZE_MAX_LENGTH } from "./schemas";
-import { optimizePromptVersion } from "./service";
+import {
+  getOptimization,
+  type OptimizeOutcome,
+  optimizePromptVersion,
+} from "./service";
 
 // Runs against the test database, with Claude mocked: each test says what
 // Claude answers.
@@ -134,6 +138,12 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await prisma.optimizationRun.deleteMany({ where: { promptId } });
 });
+
+/** The ID of the run an optimization saved. */
+function runIdOf(outcome: OptimizeOutcome): string {
+  if (!outcome.ok) throw new Error(`Optimizing failed: ${outcome.error}`);
+  return outcome.data.id;
+}
 
 const runs = () =>
   prisma.optimizationRun.findMany({
@@ -350,5 +360,94 @@ describe("optimizePromptVersion", () => {
       optimizePromptVersion(ownerId, trashed.id, undefined, claude),
     ).rejects.toThrow(PromptNotFoundError);
     expect(stream).not.toHaveBeenCalled();
+  });
+});
+
+describe("getOptimization", () => {
+  it("gives the run with the version it started from and the prompt now", async () => {
+    const lossy = "Email {{name}} a recap, signed {{sender}}.";
+    const { claude } = fakeClaude(answer(lossy), answer(lossy));
+    const runId = runIdOf(
+      await optimizePromptVersion(ownerId, promptId, "shorter", claude),
+    );
+
+    expect(await getOptimization(ownerId, promptId, runId)).toMatchObject({
+      id: runId,
+      promptId,
+      inputVersion: 2,
+      goal: "shorter",
+      optimizedPrompt: lossy,
+      summary: "Made it clearer.",
+      changes: [
+        { description: "Clarified the task", reason: "Less guessing." },
+      ],
+      status: "PENDING",
+      original: { title: "Follow-up", body: BODY },
+      prompt: { title: "Follow-up", currentVersion: 2 },
+      lostVariables: ["{{topic}}"],
+      addedVariables: ["{{sender}}"],
+    });
+  });
+
+  it("says when the prompt has moved on to a newer version", async () => {
+    const prompt = await createPrompt(ownerId, {
+      title: "Draft",
+      body: "Say hi.",
+    });
+    const { claude } = fakeClaude(answer("Say hello."));
+    const runId = runIdOf(
+      await optimizePromptVersion(ownerId, prompt.id, undefined, claude),
+    );
+    await updatePrompt(ownerId, prompt.id, {
+      title: "Greeting",
+      body: "Say hi, warmly.",
+    });
+
+    expect(await getOptimization(ownerId, prompt.id, runId)).toMatchObject({
+      inputVersion: 1,
+      original: { title: "Draft", body: "Say hi." },
+      prompt: { title: "Greeting", currentVersion: 2 },
+    });
+  });
+
+  it("only finds the owner's runs, under their own prompt", async () => {
+    const { claude } = fakeClaude(answer(BODY));
+    const runId = runIdOf(
+      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+    );
+    const elsewhere = await createPrompt(ownerId, {
+      title: "Other",
+      body: "Other.",
+    });
+
+    expect(await getOptimization(otherId, promptId, runId)).toBeNull();
+    expect(await getOptimization(ownerId, elsewhere.id, runId)).toBeNull();
+    expect(await getOptimization(ownerId, promptId, "missing")).toBeNull();
+  });
+
+  it("hides runs for a prompt in the trash", async () => {
+    const prompt = await createPrompt(ownerId, { title: "Old", body: "Old." });
+    const { claude } = fakeClaude(answer("Older."));
+    const runId = runIdOf(
+      await optimizePromptVersion(ownerId, prompt.id, undefined, claude),
+    );
+    await deletePrompt(ownerId, prompt.id);
+
+    expect(await getOptimization(ownerId, prompt.id, runId)).toBeNull();
+  });
+
+  it("shows saved changes it can't read as none", async () => {
+    const { claude } = fakeClaude(answer(BODY));
+    const runId = runIdOf(
+      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+    );
+    await prisma.optimizationRun.update({
+      where: { id: runId },
+      data: { changes: { not: "a list" } },
+    });
+
+    expect(await getOptimization(ownerId, promptId, runId)).toMatchObject({
+      changes: [],
+    });
   });
 });

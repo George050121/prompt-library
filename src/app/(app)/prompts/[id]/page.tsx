@@ -1,10 +1,11 @@
-import { FlaskConical, Sparkles } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
+import { OptimizeButton } from "@/components/optimizations/optimize-button";
 import { FavoriteButton } from "@/components/prompts/favorite-button";
 import { PromptActions } from "@/components/prompts/prompt-actions";
 import {
@@ -15,6 +16,7 @@ import {
 import { TemplateText } from "@/components/prompts/template-text";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import {
   getMyPromptDetails,
@@ -45,6 +47,7 @@ async function PromptDetails({
   if (!details) notFound();
   const { prompt, folderTrail } = details;
   const now = new Date();
+  const aiReady = isClaudeSetUp();
 
   return (
     <>
@@ -145,7 +148,7 @@ async function PromptDetails({
             </dl>
           </section>
 
-          {/* Optimize (PRO-31) and Test run (PRO-33) use Claude. */}
+          {/* Optimize and Test run (PRO-33) use Claude. */}
           <section
             aria-labelledby="prompt-ai"
             className="rounded-xl border p-4"
@@ -153,15 +156,21 @@ async function PromptDetails({
             <h2 id="prompt-ai" className="text-sm font-medium">
               Improve with AI
             </h2>
-            <p className="mt-1 mb-3 text-sm text-muted-foreground">
-              Coming soon: let Claude improve this prompt, or run it and see the
-              result.
+            <p
+              id="prompt-ai-description"
+              className="mt-1 mb-3 text-sm text-muted-foreground"
+            >
+              {aiReady
+                ? "Let Claude suggest a better version. You'll see what it changed and why before your prompt is touched. Test runs are coming soon."
+                : CLAUDE_ERROR_MESSAGES.not_set_up}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled>
-                <Sparkles data-icon="inline-start" aria-hidden />
-                Optimize
-              </Button>
+              <OptimizeButton
+                promptId={prompt.id}
+                bodyLength={prompt.body.length}
+                ready={aiReady}
+                describedBy={aiReady ? undefined : "prompt-ai-description"}
+              />
               <Button variant="outline" disabled>
                 <FlaskConical data-icon="inline-start" aria-hidden />
                 Test run

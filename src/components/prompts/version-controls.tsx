@@ -1,11 +1,8 @@
 "use client";
 
-import { Columns2, Rows3 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useTransition } from "react";
 
-import { buttonVariants } from "@/components/ui/button";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -15,12 +12,8 @@ import {
   type HistoryParams,
   type HistoryView,
 } from "@/lib/prompts/history-params";
-import { cn } from "@/lib/utils";
 
-const views: { value: HistoryView; label: string; icon: typeof Rows3 }[] = [
-  { value: "inline", label: "Inline", icon: Rows3 },
-  { value: "split", label: "Side by side", icon: Columns2 },
-];
+import { DiffViewToggle } from "./diff-view-toggle";
 
 /**
  * Picks a version to compare the open one with, and how to show the
@@ -84,34 +77,13 @@ export function VersionControls({
       </div>
 
       {compare !== null ? (
-        // Side by side needs room; small screens always show changes inline.
-        <div
-          role="group"
-          aria-label="Show changes"
-          className="inline-flex rounded-lg border p-0.5 max-md:hidden"
-        >
-          {views.map(({ value, label, icon: Icon }) => {
-            const active = view === value;
-            return (
-              <Link
-                key={value}
-                href={href({ compare, view: value })}
-                scroll={false}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  buttonVariants({
-                    variant: active ? "secondary" : "ghost",
-                    size: "sm",
-                  }),
-                  "rounded-md",
-                )}
-              >
-                <Icon data-icon="inline-start" aria-hidden />
-                {label}
-              </Link>
-            );
-          })}
-        </div>
+        <DiffViewToggle
+          view={view}
+          hrefs={{
+            inline: href({ compare, view: "inline" }),
+            split: href({ compare, view: "split" }),
+          }}
+        />
       ) : null}
     </div>
   );

@@ -12,6 +12,7 @@ import {
   useTransition,
 } from "react";
 
+import { OptimizeButton } from "@/components/optimizations/optimize-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Field,
@@ -74,11 +75,14 @@ type PromptFormProps = {
       initialValues?: undefined;
       /** The folder a new prompt starts in, such as the one it was created from. */
       defaultFolderId?: string;
+      aiReady?: undefined;
     }
   | {
       promptId: string;
       initialValues: PromptFormValues;
       defaultFolderId?: undefined;
+      /** Whether the AI features are set up, for the Optimize button. */
+      aiReady?: boolean;
     }
 );
 
@@ -96,6 +100,7 @@ export function PromptForm({
   promptId,
   initialValues,
   defaultFolderId,
+  aiReady = false,
 }: PromptFormProps) {
   const isEdit = promptId !== undefined;
   const router = useRouter();
@@ -285,6 +290,7 @@ export function PromptForm({
     title: `${id}-title`,
     body: `${id}-body`,
     bodyCount: `${id}-body-count`,
+    optimizeHint: `${id}-optimize-hint`,
     description: `${id}-description`,
     note: `${id}-note`,
     folder: `${id}-folder`,
@@ -333,7 +339,34 @@ export function PromptForm({
           </Field>
 
           <Field data-invalid={!!error("body")}>
-            <FieldLabel htmlFor={ids.body}>Prompt</FieldLabel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FieldLabel htmlFor={ids.body}>Prompt</FieldLabel>
+              {isEdit ? (
+                <div className="flex items-center gap-2">
+                  {!aiReady || unsaved ? (
+                    <span
+                      id={ids.optimizeHint}
+                      className="text-xs text-muted-foreground"
+                    >
+                      {!aiReady
+                        ? "AI features aren't set up"
+                        : "Save your changes to optimize"}
+                    </span>
+                  ) : null}
+                  {/* Optimizes the saved version, so it's off while there are unsaved changes. */}
+                  <OptimizeButton
+                    promptId={promptId}
+                    bodyLength={initial.body.length}
+                    ready={aiReady}
+                    disabled={unsaved}
+                    describedBy={
+                      !aiReady || unsaved ? ids.optimizeHint : undefined
+                    }
+                    size="sm"
+                  />
+                </div>
+              ) : null}
+            </div>
             {/*
               Variables are highlighted by a copy of the text behind the editor:
               same font, padding and wrapping, with the text itself transparent
