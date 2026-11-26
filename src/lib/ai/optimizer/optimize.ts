@@ -49,6 +49,11 @@ export type OptimizerInput = {
   description?: string | null;
   /** What the author wants from this rewrite, such as "shorter". */
   goal?: string;
+  /**
+   * Text in double braces to keep exactly, on a second try after the first
+   * lost it.
+   */
+  keep?: string[];
 };
 
 /**
@@ -60,12 +65,16 @@ export function optimizerMessage({
   title,
   description,
   goal,
+  keep,
 }: OptimizerInput): string {
   const parts = [
     ...(title ? [`<title>${title}</title>`] : []),
     ...(description ? [`<description>${description}</description>`] : []),
     `<prompt>\n${body}\n</prompt>`,
     ...(goal ? [`<goal>${goal}</goal>`] : []),
+    ...(keep?.length
+      ? [`Keep each of these exactly as written: ${keep.join(", ")}`]
+      : []),
     goal ? "Improve this prompt toward the goal." : "Improve this prompt.",
   ];
   return parts.join("\n\n");
@@ -86,6 +95,8 @@ export function optimizePrompt(
       effort: "medium",
       maxTokens: 16_000,
       system: OPTIMIZER_SYSTEM_PROMPT,
+      // The same on every call, so repeat calls read it from the cache.
+      cacheSystem: true,
       messages: [{ role: "user", content: optimizerMessage(input) }],
     },
     resultFormat,

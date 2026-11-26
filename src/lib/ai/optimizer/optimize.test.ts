@@ -84,7 +84,14 @@ describe("optimizePrompt", () => {
     expect(answer).toMatchObject({ ok: true, reply: { output: result } });
     const params = stream.mock.lastCall![0];
     expect(params).toMatchObject({
-      system: OPTIMIZER_SYSTEM_PROMPT,
+      // Cached: the instructions are the same on every call.
+      system: [
+        {
+          type: "text",
+          text: OPTIMIZER_SYSTEM_PROMPT,
+          cache_control: { type: "ephemeral" },
+        },
+      ],
       max_tokens: 16_000,
       output_config: { effort: "medium" },
       messages: [
@@ -151,6 +158,21 @@ describe("optimizerMessage", () => {
         "<prompt>\nWrite a follow-up to {{name}}.\n</prompt>",
         "<goal>shorter</goal>",
         "Improve this prompt toward the goal.",
+      ].join("\n\n"),
+    );
+  });
+
+  it("on a second try, names the text the first one lost", () => {
+    expect(
+      optimizerMessage({
+        body: "Email {{name}} about {{topic}}.",
+        keep: ["{{name}}", "{{topic}}"],
+      }),
+    ).toBe(
+      [
+        "<prompt>\nEmail {{name}} about {{topic}}.\n</prompt>",
+        "Keep each of these exactly as written: {{name}}, {{topic}}",
+        "Improve this prompt.",
       ].join("\n\n"),
     );
   });
