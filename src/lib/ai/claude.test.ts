@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   askClaude,
+  isClaudeSetUp,
   CLAUDE_ERROR_MESSAGES,
   type ClaudeClient,
   type ClaudeRequest,
 } from "./claude";
 import {
   DEFAULT_CLAUDE_MODEL,
+  hasClaudeApiKey,
   MissingApiKeyError,
   readClaudeConfig,
 } from "./config";
@@ -91,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 /** The usage line logged for the last answered request. */
@@ -289,9 +292,32 @@ describe("askClaude", () => {
     );
   });
 
+  it("says the AI features aren't set up without an API key", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+
+    expect(await askClaude(request)).toEqual({
+      ok: false,
+      error: "not_set_up",
+      message: CLAUDE_ERROR_MESSAGES.not_set_up,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "[claude] optimize: not set up (no ANTHROPIC_API_KEY)",
+    );
+  });
+
   it("throws errors that aren't the API's", async () => {
     const { claude } = fakeClaude(new TypeError("a bug"));
     await expect(askClaude(request, claude)).rejects.toThrow("a bug");
+  });
+});
+
+describe("isClaudeSetUp", () => {
+  it("is true only with an API key", () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    expect(isClaudeSetUp()).toBe(true);
+    vi.stubEnv("ANTHROPIC_API_KEY", " ");
+    expect(isClaudeSetUp()).toBe(false);
+    expect(hasClaudeApiKey({})).toBe(false);
   });
 });
 
