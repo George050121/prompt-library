@@ -92,8 +92,11 @@ function toDTO(row: PromptRow): PromptDTO {
 
 type Tx = Prisma.TransactionClient;
 
-/** Saves a new version after the latest one and returns its number. */
-async function addVersion(
+/**
+ * Saves a new version after the latest one and returns its ID and number.
+ * Call it inside a transaction that also updates the prompt's title and body.
+ */
+export async function addVersion(
   tx: Tx,
   promptId: string,
   data: {
@@ -102,15 +105,18 @@ async function addVersion(
     source: PromptVersionSource;
     note: string | null;
   },
-): Promise<number> {
+): Promise<{ id: string; version: number }> {
   const latest = await tx.promptVersion.findFirst({
     where: { promptId },
     orderBy: { version: "desc" },
     select: { version: true },
   });
   const version = (latest?.version ?? 0) + 1;
-  await tx.promptVersion.create({ data: { promptId, version, ...data } });
-  return version;
+  const { id } = await tx.promptVersion.create({
+    data: { promptId, version, ...data },
+    select: { id: true },
+  });
+  return { id, version };
 }
 
 async function assertReferencesOwned(
@@ -277,7 +283,8 @@ export async function duplicatePrompt(
 /**
  * Updates the fields that are present in `input`. A new version is saved only
  * when the title or body actually changes; moving, tagging or starring a prompt
- * doesn't create one.
+ * doesn't create one. With `optimizationId`, a new version also accepts that
+ * optimization run if it's still pending, and is marked as optimized.
  */
 export async function updatePrompt(
   ownerId: string,
@@ -296,12 +303,33 @@ export async function updatePrompt(
     const title = input.title ?? existing.title;
     const body = input.body ?? existing.body;
     if (title !== existing.title || body !== existing.body) {
-      await addVersion(tx, id, {
+      // Saving Claude's suggestion from the editor accepts it, if it's still
+      // undecided. Otherwise this is an ordinary edit.
+      const accepted =
+        input.optimizationId !== undefined &&
+        (
+          await tx.optimizationRun.updateMany({
+            where: {
+              id: input.optimizationId,
+              promptId: id,
+              ownerId,
+              status: "PENDING",
+            },
+            data: { status: "ACCEPTED" },
+          })
+        ).count === 1;
+      const version = await addVersion(tx, id, {
         title,
         body,
-        source: "MANUAL",
+        source: accepted ? "OPTIMIZED" : "MANUAL",
         note: input.note ?? null,
       });
+      if (accepted) {
+        await tx.optimizationRun.update({
+          where: { id: input.optimizationId },
+          data: { resultVersionId: version.id },
+        });
+      }
     }
 
     // New tags without a full list of tags are added to the ones it has.
@@ -460,7 +488,7 @@ export async function restoreVersion(
       return { version: latest?.version ?? version, restored: false };
     }
 
-    const restoredAs = await addVersion(tx, promptId, {
+    const { version: restoredAs } = await addVersion(tx, promptId, {
       title: old.title,
       body: old.body,
       source: "RESTORED",

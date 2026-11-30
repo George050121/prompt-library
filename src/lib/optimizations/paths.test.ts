@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { optimizationHref, parseReviewView } from "./paths";
+import { editSuggestionHref, optimizationHref, parseReviewView } from "./paths";
 
 describe("optimizationHref", () => {
   it("leaves out the default side-by-side view", () => {
@@ -17,5 +17,13 @@ describe("parseReviewView", () => {
     expect(parseReviewView(["inline", "split"])).toBe("inline");
     expect(parseReviewView(undefined)).toBe("split");
     expect(parseReviewView("sideways")).toBe("split");
+  });
+});
+
+describe("editSuggestionHref", () => {
+  it("opens the editor on the suggestion", () => {
+    expect(editSuggestionHref("p1", "r1")).toBe(
+      "/prompts/p1/edit?optimization=r1",
+    );
   });
 });

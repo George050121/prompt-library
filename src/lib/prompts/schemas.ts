@@ -95,7 +95,11 @@ export const createPromptSchema = promptFields
 // move a prompt, or `{ isFavorite }` to star it).
 export const updatePromptSchema = promptFields
   .partial()
-  .extend({ note })
+  .extend({
+    note,
+    // Set when saving Claude's suggestion from the editor, which accepts it.
+    optimizationId: id.optional(),
+  })
   .superRefine(withinTagLimit);
 
 export type CreatePromptInput = z.infer<typeof createPromptSchema>;

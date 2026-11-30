@@ -335,6 +335,43 @@ describe("editing a prompt", () => {
     );
   });
 
+  it("starts from Claude's suggestion, and saving accepts it", async () => {
+    const user = userEvent.setup();
+    updateAction.mockResolvedValue(ok("p1"));
+    render(
+      <PromptForm
+        promptId="p1"
+        initialValues={saved}
+        suggestion={{
+          id: "r1",
+          body: "Write a short follow-up email to {{name}}.",
+          summary: "Made it shorter.",
+        }}
+        options={options}
+        cancelHref="/prompts/p1"
+      />,
+    );
+    const body = screen.getByRole("textbox", { name: "Prompt" });
+
+    expect(body).toHaveValue("Write a short follow-up email to {{name}}.");
+    expect(
+      screen.getByRole("textbox", { name: "What changed? (optional)" }),
+    ).toHaveValue("Made it shorter.");
+    expect(
+      screen.getByRole("link", { name: "Back to the suggestion" }),
+    ).toHaveAttribute("href", "/prompts/p1/optimizations/r1");
+
+    await user.type(body, " Be warm.");
+    await user.click(screen.getByRole("button", { name: /Accept and save/ }));
+
+    expect(updateAction).toHaveBeenCalledWith("p1", {
+      body: "Write a short follow-up email to {{name}}. Be warm.",
+      note: "Made it shorter.",
+      optimizationId: "r1",
+    });
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/p1"));
+  });
+
   it("says when the AI features aren't set up", () => {
     renderEdit();
     const optimize = screen.getByRole("button", { name: "Optimize" });

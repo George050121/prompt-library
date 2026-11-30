@@ -1,25 +1,29 @@
-import { ArrowLeft, Info, TriangleAlert } from "lucide-react";
+import { ArrowLeft, History, Info, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 
+import { ReviewActions } from "@/components/optimizations/review-actions";
 import { DiffViewToggle } from "@/components/prompts/diff-view-toggle";
 import { DiffLines, DiffStats } from "@/components/prompts/version-diff";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isClaudeSetUp } from "@/lib/ai/claude";
 import { formatDateTime, formatRelativeTime } from "@/lib/format";
 import { optimizationHref, parseReviewView } from "@/lib/optimizations/paths";
 import { getMyOptimization } from "@/lib/optimizations/queries";
 import { diffText } from "@/lib/prompts/diff";
+import { historyHref } from "@/lib/prompts/history-params";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Optimized prompt" };
 
 // The review screen for an optimization: what Claude changed in the prompt,
-// side by side or inline, with its summary and the reason for each change.
-// Accepting or discarding the suggestion comes in PRO-32.
+// side by side or inline, with its summary and the reason for each change,
+// and buttons to accept it, edit it first, discard it or try again.
 
 export default function OptimizationPage({
   params,
@@ -70,10 +74,29 @@ async function Review({
           <ArrowLeft className="size-4 shrink-0" aria-hidden />
           <span className="truncate">{run.prompt.title}</span>
         </Link>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-          Optimized prompt
-          {status ? <Badge variant="secondary">{status}</Badge> : null}
-        </h1>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+            Optimized prompt
+            {status ? <Badge variant="secondary">{status}</Badge> : null}
+          </h1>
+          {run.status === "PENDING" ? (
+            <ReviewActions
+              promptId={id}
+              runId={runId}
+              goal={run.goal}
+              bodyLength={run.prompt.bodyLength}
+              aiReady={isClaudeSetUp()}
+            />
+          ) : run.resultVersion !== null ? (
+            <Link
+              href={historyHref(id, { version: run.resultVersion })}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <History data-icon="inline-start" aria-hidden />
+              See version {run.resultVersion}
+            </Link>
+          ) : null}
+        </div>
         <p className="text-sm text-muted-foreground">
           From version {run.inputVersion}
           {run.goal ? (
@@ -119,7 +142,8 @@ async function Review({
             <Notice>
               The prompt has changed since: it&apos;s at version{" "}
               {run.prompt.currentVersion} now, and this suggestion is based on
-              version {run.inputVersion}.
+              version {run.inputVersion}. Accepting it replaces the current
+              text, which stays in the history.
             </Notice>
           ) : null}
         </div>

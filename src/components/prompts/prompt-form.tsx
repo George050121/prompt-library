@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,6 +29,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { pluralize } from "@/lib/format";
+import { optimizationHref } from "@/lib/optimizations/paths";
+import { versionNote } from "@/lib/optimizations/schemas";
 import { createPromptAction, updatePromptAction } from "@/lib/prompts/actions";
 import {
   changesContent,
@@ -76,6 +79,7 @@ type PromptFormProps = {
       /** The folder a new prompt starts in, such as the one it was created from. */
       defaultFolderId?: string;
       aiReady?: undefined;
+      suggestion?: undefined;
     }
   | {
       promptId: string;
@@ -83,6 +87,11 @@ type PromptFormProps = {
       defaultFolderId?: undefined;
       /** Whether the AI features are set up, for the Optimize button. */
       aiReady?: boolean;
+      /**
+       * A pending suggestion from Claude to start from instead of the saved
+       * text. Saving accepts it, as a new version marked as optimized.
+       */
+      suggestion?: { id: string; body: string; summary: string };
     }
 );
 
@@ -101,6 +110,7 @@ export function PromptForm({
   initialValues,
   defaultFolderId,
   aiReady = false,
+  suggestion,
 }: PromptFormProps) {
   const isEdit = promptId !== undefined;
   const router = useRouter();
@@ -119,7 +129,18 @@ export function PromptForm({
         folderId: defaultFolderId ?? "",
       },
   );
-  const [values, setValues] = useState(initial);
+  // Where editing starts: the saved values, or Claude's suggestion with its
+  // summary as the note. Changes are still measured against the saved values.
+  const [start] = useState(() =>
+    suggestion
+      ? {
+          ...initial,
+          body: suggestion.body,
+          note: versionNote(suggestion.summary),
+        }
+      : initial,
+  );
+  const [values, setValues] = useState(start);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -154,7 +175,10 @@ export function PromptForm({
   function save() {
     if (isPending || saved || !canSave) return;
     const input = isEdit
-      ? toUpdateInput(initial, values)
+      ? {
+          ...toUpdateInput(initial, values),
+          ...(suggestion && { optimizationId: suggestion.id }),
+        }
       : toCreateInput(values);
     const parsed = (isEdit ? updatePromptSchema : createPromptSchema).safeParse(
       input,
@@ -195,12 +219,12 @@ export function PromptForm({
     return () => {
       if (!resetOnHide.current) return;
       resetOnHide.current = false;
-      setValues(initial);
+      setValues(start);
       setErrors({});
       setFormError(null);
       setSaved(false);
     };
-  }, [initial]);
+  }, [start]);
 
   // Warn before leaving with unsaved changes: closing or reloading the tab, and
   // following a link inside the app. Browser Back isn't caught, but the draft is
@@ -320,6 +344,25 @@ export function PromptForm({
       }}
       className="flex flex-1 flex-col gap-6"
     >
+      {suggestion ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+          <Sparkles
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span>
+            This is Claude&apos;s suggestion. Change anything you like, and
+            saving accepts it as a new version.
+          </span>
+          <Link
+            href={optimizationHref(promptId, suggestion.id)}
+            className="underline underline-offset-4 hover:text-foreground"
+          >
+            Back to the suggestion
+          </Link>
+        </p>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-5">
           <Field data-invalid={!!error("title")}>
@@ -570,7 +613,13 @@ export function PromptForm({
             Cancel
           </Link>
           <SaveButton
-            label={isEdit ? "Save changes" : "Create prompt"}
+            label={
+              suggestion
+                ? "Accept and save"
+                : isEdit
+                  ? "Save changes"
+                  : "Create prompt"
+            }
             pending={isPending || saved}
             disabled={!canSave}
           />

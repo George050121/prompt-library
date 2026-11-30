@@ -1,7 +1,7 @@
 import type { HistoryView } from "@/lib/prompts/history-params";
 
-// The review screen's URL. It opens side by side; `?view=inline` switches to
-// the inline view, so the choice survives a reload.
+// URLs for reviewing a suggestion. The review screen opens side by side;
+// `?view=inline` switches to the inline view, so the choice survives a reload.
 
 /** The review screen for an optimization run. */
 export function optimizationHref(
@@ -20,4 +20,9 @@ export function parseReviewView(
   return (Array.isArray(value) ? value[0] : value) === "inline"
     ? "inline"
     : "split";
+}
+
+/** The editor, starting from a suggestion's text. Saving accepts it. */
+export function editSuggestionHref(promptId: string, runId: string): string {
+  return `/prompts/${promptId}/edit?optimization=${encodeURIComponent(runId)}`;
 }

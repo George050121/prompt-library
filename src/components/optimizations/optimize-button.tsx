@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle, Sparkles } from "lucide-react";
+import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -44,6 +44,13 @@ const CHOICES: { value: Choice; label: string }[] = [
   { value: "custom", label: "Something else" },
 ];
 
+/** The goal picker's starting choice for a goal used before. */
+function choiceFor(goal: string | null | undefined): [Choice, string] {
+  if (!goal) return ["none", ""];
+  const preset = OPTIMIZE_GOALS.find((value) => value === goal);
+  return preset ? [preset, ""] : ["custom", goal];
+}
+
 // After this long, the progress message says it's taking a while.
 const SLOW_AFTER_SECONDS = 45;
 
@@ -57,6 +64,9 @@ type Phase =
  * Claude with a way to cancel, then opens the review screen. Cancelling stops
  * the waiting, not Claude: a run that finishes anyway is still saved, for
  * the optimization history.
+ *
+ * On the review screen it's "Try again": it starts from the same goal, and
+ * the suggestion it `replaces` is discarded once the new one is ready.
  */
 export function OptimizeButton({
   promptId,
@@ -65,6 +75,8 @@ export function OptimizeButton({
   disabled = false,
   describedBy,
   size,
+  goal,
+  replaces,
 }: {
   promptId: string;
   /** The saved text's length, to turn down a prompt that's too long upfront. */
@@ -75,13 +87,20 @@ export function OptimizeButton({
   /** IDs of text that explains why the button is off. */
   describedBy?: string;
   size?: "sm";
+  /** The goal to start from, such as the one used last time. */
+  goal?: string | null;
+  /** The pending run this one tries again. */
+  replaces?: string;
 }) {
   const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
+  // A new dialog each time the page is hidden, so one that closed while the
+  // page was hidden doesn't play its closing animation when it's shown again.
+  const [dialogKey, setDialogKey] = useState(0);
   const [phase, setPhase] = useState<Phase>({ name: "choosing" });
-  const [choice, setChoice] = useState<Choice>("none");
-  const [custom, setCustom] = useState("");
+  const [choice, setChoice] = useState<Choice>(() => choiceFor(goal)[0]);
+  const [custom, setCustom] = useState(() => choiceFor(goal)[1]);
   const [customError, setCustomError] = useState<string | null>(null);
   const [, startNavigation] = useTransition();
   // Each request gets a number; cancelling moves on to the next one, so a
@@ -89,6 +108,7 @@ export function OptimizeButton({
   const request = useRef(0);
 
   const tooLong = bodyLength > OPTIMIZE_MAX_LENGTH;
+  const Icon = replaces ? RefreshCw : Sparkles;
   const working = phase.name === "working" || phase.name === "opening";
 
   // When the page is hidden (another page opened, or Back pressed while
@@ -101,6 +121,7 @@ export function OptimizeButton({
       requests.current++;
       setOpen(false);
       setPhase({ name: "choosing" });
+      setDialogKey((key) => key + 1);
     };
   }, []);
 
@@ -115,9 +136,11 @@ export function OptimizeButton({
       setCustomError("Describe your goal, or pick one of the others.");
       return;
     }
-    const goal =
-      choice === "none" ? undefined : choice === "custom" ? custom : choice;
-    const parsed = optimizeInputSchema.safeParse({ goal });
+    const parsed = optimizeInputSchema.safeParse({
+      goal:
+        choice === "none" ? undefined : choice === "custom" ? custom : choice,
+      replaces,
+    });
     if (!parsed.success) {
       setCustomError(parsed.error.issues[0]?.message ?? "Check the goal.");
       return;
@@ -166,10 +189,11 @@ export function OptimizeButton({
         aria-describedby={describedBy}
         onClick={() => setOpen(true)}
       >
-        <Sparkles data-icon="inline-start" aria-hidden />
-        Optimize
+        <Icon data-icon="inline-start" aria-hidden />
+        {replaces ? "Try again" : "Optimize"}
       </Button>
       <Dialog
+        key={dialogKey}
         open={open}
         disablePointerDismissal={working}
         onOpenChange={(next) => {
@@ -181,10 +205,13 @@ export function OptimizeButton({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Optimize this prompt</DialogTitle>
+            <DialogTitle>
+              {replaces ? "Try again" : "Optimize this prompt"}
+            </DialogTitle>
             <DialogDescription>
-              Claude suggests an improved version. You&apos;ll see each change,
-              and why, before anything changes in your prompt.
+              {replaces
+                ? "Claude makes a new suggestion from the prompt as it is now. This one is discarded once the new one is ready."
+                : "Claude suggests an improved version. You'll see each change, and why, before anything changes in your prompt."}
             </DialogDescription>
           </DialogHeader>
 
@@ -297,8 +324,8 @@ export function OptimizeButton({
                 </DialogClose>
                 {tooLong ? null : (
                   <Button type="submit" form={`${id}-form`}>
-                    <Sparkles data-icon="inline-start" aria-hidden />
-                    {phase.name === "choosing" && phase.error
+                    <Icon data-icon="inline-start" aria-hidden />
+                    {replaces || (phase.name === "choosing" && phase.error)
                       ? "Try again"
                       : "Optimize"}
                   </Button>
