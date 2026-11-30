@@ -109,8 +109,8 @@ export function FillVariablesDialog({
                     className={cn(
                       "rounded-sm",
                       part.kind === "blank"
-                        ? "bg-amber-100 text-amber-950"
-                        : "bg-emerald-100 text-emerald-950",
+                        ? "bg-amber-100 text-amber-950 dark:bg-amber-400/20 dark:text-amber-100"
+                        : "bg-emerald-100 text-emerald-950 dark:bg-emerald-400/20 dark:text-emerald-100",
                     )}
                   >
                     {part.text}

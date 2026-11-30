@@ -7,7 +7,11 @@ import { optimizationHref } from "@/lib/optimizations/paths";
 import { historyHref } from "@/lib/prompts/history-params";
 
 const statuses = {
-  PENDING: { label: "Pending", className: "border-amber-300 text-amber-900" },
+  PENDING: {
+    label: "Pending",
+    className:
+      "border-amber-300 text-amber-900 dark:border-amber-500/40 dark:text-amber-300",
+  },
   ACCEPTED: { label: "Accepted", className: "" },
   DISCARDED: { label: "Discarded", className: "text-muted-foreground" },
 } as const;

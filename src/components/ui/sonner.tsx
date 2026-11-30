@@ -10,12 +10,14 @@ import {
 import type { CSSProperties } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-// shadcn's Toaster, minus next-themes: the app has no dark mode yet, so toasts
-// stay light. Pass `theme` from the theme switcher once there is one.
+import { useTheme } from "@/hooks/use-theme";
+
+// shadcn's Toaster, with the app's own theme in place of next-themes.
 function Toaster(props: ToasterProps) {
+  const { theme } = useTheme();
   return (
     <Sonner
-      theme="light"
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheck className="size-4" />,

@@ -1,6 +1,14 @@
 "use client";
 
-import { Keyboard, LogOut, Settings } from "lucide-react";
+import {
+  Keyboard,
+  LogOut,
+  type LucideIcon,
+  Monitor,
+  Moon,
+  Settings,
+  Sun,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -13,13 +21,24 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuLinkItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useShortcuts } from "@/components/shortcuts/shortcuts-provider";
+import { useTheme } from "@/hooks/use-theme";
 import { authClient } from "@/lib/auth-client";
 import type { CurrentUser } from "@/lib/session";
+import { isThemeChoice, type ThemeChoice } from "@/lib/theme";
+
+const themeOptions: { value: ThemeChoice; label: string; icon: LucideIcon }[] =
+  [
+    { value: "light", label: "Light", icon: Sun },
+    { value: "dark", label: "Dark", icon: Moon },
+    { value: "system", label: "System", icon: Monitor },
+  ];
 
 function initials(user: CurrentUser) {
   const source = user.name || user.email;
@@ -34,6 +53,7 @@ function initials(user: CurrentUser) {
 export function UserMenu({ user }: { user: CurrentUser }) {
   const [signingOut, setSigningOut] = useState(false);
   const { openShortcuts } = useShortcuts();
+  const { theme, setTheme } = useTheme();
 
   async function signOut() {
     setSigningOut(true);
@@ -73,6 +93,23 @@ export function UserMenu({ user }: { user: CurrentUser }) {
               </div>
             ) : null}
           </DropdownMenuLabel>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Theme</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={theme}
+            onValueChange={(value) => {
+              if (isThemeChoice(value)) setTheme(value);
+            }}
+          >
+            {themeOptions.map(({ value, label, icon: Icon }) => (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <Icon />
+                {label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuLinkItem closeOnClick render={<Link href="/settings" />}>
