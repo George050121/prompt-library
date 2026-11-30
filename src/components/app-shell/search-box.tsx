@@ -5,6 +5,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
+import { useShortcut } from "@/hooks/use-shortcut";
 import { MAX_SEARCH_LENGTH, normalizeSearch } from "@/lib/search";
 
 /** How long typing has to pause before the results update. */
@@ -56,6 +58,12 @@ export function SearchBox() {
   }
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // "/" jumps to the search box from anywhere.
+  useShortcut("/", () => {
+    input.current?.focus();
+    input.current?.select();
+  });
 
   function search(text: string) {
     window.clearTimeout(timer.current);
@@ -111,6 +119,7 @@ export function SearchBox() {
         aria-label="Search prompts"
         autoComplete="off"
         enterKeyHint="search"
+        aria-keyshortcuts="/"
         maxLength={MAX_SEARCH_LENGTH}
         className="pr-8 pl-8 [&::-webkit-search-cancel-button]:appearance-none"
         onChange={(event) => {
@@ -129,6 +138,14 @@ export function SearchBox() {
           else input.current?.blur();
         }}
       />
+      {value ? null : (
+        <Kbd
+          aria-hidden
+          className="absolute top-1/2 right-2 hidden -translate-y-1/2 sm:inline-flex"
+        >
+          /
+        </Kbd>
+      )}
       {value ? (
         <button
           type="button"

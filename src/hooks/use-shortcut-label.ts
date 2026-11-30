@@ -17,3 +17,15 @@ export function useShortcutLabel(key: string): string | null {
     () => null,
   );
 }
+
+/**
+ * The key that goes with letters in shortcuts: "⌘" on Apple devices, "Ctrl"
+ * elsewhere. Null during server rendering.
+ */
+export function useModifierKey(): "⌘" | "Ctrl" | null {
+  return useSyncExternalStore(
+    noSubscription,
+    () => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl"),
+    () => null,
+  );
+}

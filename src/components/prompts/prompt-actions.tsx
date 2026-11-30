@@ -32,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useShortcut } from "@/hooks/use-shortcut";
 import type { FolderOption } from "@/lib/folder-tree";
 import { shorten } from "@/lib/format";
 import {
@@ -102,6 +103,7 @@ export function PromptActions({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [duplicating, startDuplicate] = useTransition();
   const [deleting, startDelete] = useTransition();
+  useShortcut("e", () => router.push(`/prompts/${prompt.id}/edit`));
 
   // Duplicating opens the copy by redirecting, which the client sees as a
   // thrown signal. unstable_rethrow lets that through, so only real failures
@@ -158,10 +160,11 @@ export function PromptActions({
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap gap-2">
-        <CopyButton prompt={prompt} />
+        <CopyButton prompt={prompt} shortcut />
         <Link
           href={`/prompts/${prompt.id}/edit`}
           className={buttonVariants({ variant: "outline" })}
+          aria-keyshortcuts="E"
         >
           <Pencil data-icon="inline-start" aria-hidden />
           Edit

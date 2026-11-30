@@ -9,6 +9,8 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/session";
 
+import { PaletteButton } from "@/components/shortcuts/palette-button";
+
 import { SearchBox } from "./search-box";
 import { UserMenu } from "./user-menu";
 
@@ -54,9 +56,11 @@ export function TopBar() {
       </Suspense>
 
       <div className="ml-auto flex items-center gap-2">
+        <PaletteButton />
         <Link
           href="/prompts/new"
           aria-label="New prompt"
+          aria-keyshortcuts="N"
           className={buttonVariants()}
         >
           <Plus data-icon="inline-start" aria-hidden />
