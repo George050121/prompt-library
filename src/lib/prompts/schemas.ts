@@ -67,6 +67,13 @@ const promptFields = z.object({
   isFavorite: z.boolean().optional(),
 });
 
+/** A prompt's title, text and description, checked the same way for imports. */
+export const promptTextSchema = promptFields.pick({
+  title: true,
+  body: true,
+  description: true,
+});
+
 // A short "what changed" note, saved on the version a save creates.
 const note = optionalText(PROMPT_LIMITS.note, "The note");
 

@@ -1,11 +1,15 @@
+import { Download, Upload } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { getMyUsageSummary } from "@/lib/ai/queries";
 import { limitMessage } from "@/lib/ai/usage";
 import { formatCost, pluralize } from "@/lib/format";
+import { exportHref } from "@/lib/import-export/format";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -17,7 +21,58 @@ export default function SettingsPage() {
       <Suspense fallback={<UsageSkeleton />}>
         <AiUsage />
       </Suspense>
+      <ImportExport />
     </div>
+  );
+}
+
+function ImportExport() {
+  const outline = buttonVariants({ variant: "outline" });
+  return (
+    <section aria-labelledby="import-export" className="max-w-3xl space-y-4">
+      <div className="space-y-1">
+        <h2 id="import-export" className="text-lg font-semibold">
+          Import and export
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Download your prompts whenever you like, or bring in prompts from
+          elsewhere.
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-3 rounded-xl border p-4">
+          <h3 className="font-medium">Export your library</h3>
+          <p className="flex-1 text-sm text-muted-foreground">
+            Every prompt with its folder, category and tags. A JSON file keeps
+            everything and can be imported again; Markdown is a file for each
+            prompt, to read in other apps. To export one folder, use Export on
+            its page.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {/* Plain links: the browser downloads the file. */}
+            <a href={exportHref("json")} className={outline}>
+              <Download data-icon="inline-start" aria-hidden />
+              JSON file
+            </a>
+            <a href={exportHref("markdown")} className={outline}>
+              <Download data-icon="inline-start" aria-hidden />
+              Markdown (.zip)
+            </a>
+          </div>
+        </div>
+        <div className="flex flex-col gap-3 rounded-xl border p-4">
+          <h3 className="font-medium">Import prompts</h3>
+          <p className="flex-1 text-sm text-muted-foreground">
+            From a Prompt Library export, Markdown or text files, or text you
+            paste. You’ll see what it adds before anything changes.
+          </p>
+          <Link href="/import" className={`${outline} w-fit`}>
+            <Upload data-icon="inline-start" aria-hidden />
+            Import prompts
+          </Link>
+        </div>
+      </div>
+    </section>
   );
 }
 
