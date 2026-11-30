@@ -9,6 +9,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/session";
 
+import { UserMenuBoundary } from "@/components/errors/section-errors";
 import { PaletteButton } from "@/components/shortcuts/palette-button";
 
 import { SearchBox } from "./search-box";
@@ -66,9 +67,11 @@ export function TopBar() {
           <Plus data-icon="inline-start" aria-hidden />
           <span className="hidden sm:inline">New prompt</span>
         </Link>
-        <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
-          <CurrentUserMenu />
-        </Suspense>
+        <UserMenuBoundary>
+          <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
+            <CurrentUserMenu />
+          </Suspense>
+        </UserMenuBoundary>
       </div>
     </header>
   );

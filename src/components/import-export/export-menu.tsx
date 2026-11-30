@@ -9,7 +9,8 @@ import {
   DropdownMenuLinkItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { exportHref } from "@/lib/import-export/format";
+
+import { ExportLink } from "./export-link";
 
 /** Downloads a folder and its subfolders, as JSON or as Markdown files. */
 export function ExportMenu({ folderId }: { folderId: string }) {
@@ -22,13 +23,13 @@ export function ExportMenu({ folderId }: { folderId: string }) {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLinkItem
           closeOnClick
-          render={<a href={exportHref("json", folderId)} />}
+          render={<ExportLink type="json" folderId={folderId} />}
         >
           JSON file
         </DropdownMenuLinkItem>
         <DropdownMenuLinkItem
           closeOnClick
-          render={<a href={exportHref("markdown", folderId)} />}
+          render={<ExportLink type="markdown" folderId={folderId} />}
         >
           Markdown files (.zip)
         </DropdownMenuLinkItem>

@@ -104,7 +104,10 @@ describe("CategoryList", () => {
   });
 
   it("creates a category from New category", async () => {
-    createAction.mockResolvedValue({ ok: true, data: saved });
+    createAction.mockResolvedValue({
+      ok: true,
+      data: { ...saved, name: "Data" },
+    });
     const { user } = renderList();
 
     await user.click(screen.getByRole("button", { name: "New category" }));
@@ -114,6 +117,9 @@ describe("CategoryList", () => {
     );
     expect(createAction).toHaveBeenCalledWith({ name: "Data" });
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(
+      await screen.findByText("Created category “Data”"),
+    ).toBeInTheDocument();
   });
 
   it("shows why a name can't be used", async () => {
@@ -135,7 +141,10 @@ describe("CategoryList", () => {
   });
 
   it("renames a category in place", async () => {
-    updateAction.mockResolvedValue({ ok: true, data: saved });
+    updateAction.mockResolvedValue({
+      ok: true,
+      data: { ...saved, name: "Docs" },
+    });
     const { user } = renderList();
 
     const menu = await openMenu(user, "Writing");
@@ -146,6 +155,7 @@ describe("CategoryList", () => {
     await waitFor(() => expect(input).toHaveFocus());
     await user.keyboard("Docs{Enter}");
     expect(updateAction).toHaveBeenCalledWith("writing", { name: "Docs" });
+    expect(await screen.findByText("Renamed to “Docs”")).toBeInTheDocument();
   });
 
   it("changes a category's color", async () => {

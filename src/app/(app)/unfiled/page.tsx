@@ -2,7 +2,7 @@ import { Inbox } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { EmptyState } from "@/components/empty-state";
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { parseLibraryParams } from "@/lib/library-params";
@@ -40,7 +40,9 @@ async function UnfiledPrompts({
           icon={Inbox}
           title="Every prompt is in a folder"
           description="Prompts that aren't in any folder show up here."
-        />
+        >
+          <AllPromptsLink />
+        </EmptyState>
       }
     />
   );

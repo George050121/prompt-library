@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { TrashItemActions } from "@/components/prompts/trash-item-actions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
@@ -36,14 +37,13 @@ async function TrashList() {
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-10 text-center">
-        <Trash2 className="size-8 text-muted-foreground" aria-hidden />
-        <h2 className="font-medium">The trash is empty</h2>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          Prompts you delete show up here, so you can restore them for{" "}
-          {TRASH_DAYS} days.
-        </p>
-      </div>
+      <EmptyState
+        icon={Trash2}
+        title="The trash is empty"
+        description={`Prompts you delete show up here, so you can restore them for ${TRASH_DAYS} days.`}
+      >
+        <AllPromptsLink />
+      </EmptyState>
     );
   }
 

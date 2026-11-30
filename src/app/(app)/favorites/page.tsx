@@ -2,7 +2,7 @@ import { Star } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { EmptyState } from "@/components/empty-state";
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { parseLibraryParams } from "@/lib/library-params";
@@ -42,7 +42,9 @@ async function FavoritePrompts({
           icon={Star}
           title="No favorites yet"
           description="Star a prompt to keep it here, one click away."
-        />
+        >
+          <AllPromptsLink />
+        </EmptyState>
       }
     />
   );

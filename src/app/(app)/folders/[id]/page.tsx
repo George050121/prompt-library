@@ -60,6 +60,7 @@ async function FolderContents({
     subfolders: hasSubfolders && requested.subfolders,
   };
   const inSubfolders = subfolderPrompts(folder);
+  const newPromptHref = `/prompts/new?folder=${encodeURIComponent(folder.id)}`;
 
   return (
     <>
@@ -72,7 +73,7 @@ async function FolderContents({
           <div className="flex flex-wrap gap-2">
             <ExportMenu folderId={folder.id} />
             <Link
-              href={`/prompts/new?folder=${encodeURIComponent(folder.id)}`}
+              href={newPromptHref}
               className={buttonVariants({ variant: "outline" })}
             >
               <Plus data-icon="inline-start" aria-hidden />
@@ -116,8 +117,13 @@ async function FolderContents({
             <EmptyState
               icon={FolderOpen}
               title="This folder is empty"
-              description="Prompts you put in this folder show up here."
-            />
+              description="Create a prompt here, or drag prompts onto this folder in the sidebar."
+            >
+              <Link href={newPromptHref} className={buttonVariants()}>
+                <Plus data-icon="inline-start" aria-hidden />
+                New prompt in this folder
+              </Link>
+            </EmptyState>
           )
         }
       />

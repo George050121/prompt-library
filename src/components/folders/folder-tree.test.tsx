@@ -150,7 +150,10 @@ describe("FolderTree", () => {
 
 describe("creating folders", () => {
   it("creates a top-level folder from New folder", async () => {
-    createAction.mockResolvedValue({ ok: true, data: folderData });
+    createAction.mockResolvedValue({
+      ok: true,
+      data: { ...folderData, name: "Projects" },
+    });
     const { user } = renderTree();
 
     await user.click(screen.getByRole("button", { name: "New folder" }));
@@ -169,6 +172,9 @@ describe("creating folders", () => {
         screen.queryByRole("textbox", { name: "Name for the new folder" }),
       ).toBeNull(),
     );
+    expect(
+      await screen.findByText("Created folder “Projects”"),
+    ).toBeInTheDocument();
   });
 
   it("keeps the name open with the reason when it can't be saved", async () => {
@@ -341,6 +347,7 @@ describe("renaming folders", () => {
     await user.keyboard("Job{Enter}");
 
     expect(renameAction).toHaveBeenCalledWith("work", { name: "Job" });
+    expect(await screen.findByText("Renamed to “Job”")).toBeInTheDocument();
   });
 
   it("saves nothing when the name didn't change", async () => {

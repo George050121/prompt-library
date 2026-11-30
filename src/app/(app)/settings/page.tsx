@@ -3,13 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { ExportLink } from "@/components/import-export/export-link";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { getMyUsageSummary } from "@/lib/ai/queries";
 import { limitMessage } from "@/lib/ai/usage";
 import { formatCost, pluralize } from "@/lib/format";
-import { exportHref } from "@/lib/import-export/format";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -49,15 +49,14 @@ function ImportExport() {
             its page.
           </p>
           <div className="flex flex-wrap gap-2">
-            {/* Plain links: the browser downloads the file. */}
-            <a href={exportHref("json")} className={outline}>
+            <ExportLink type="json" className={outline}>
               <Download data-icon="inline-start" aria-hidden />
               JSON file
-            </a>
-            <a href={exportHref("markdown")} className={outline}>
+            </ExportLink>
+            <ExportLink type="markdown" className={outline}>
               <Download data-icon="inline-start" aria-hidden />
               Markdown (.zip)
-            </a>
+            </ExportLink>
           </div>
         </div>
         <div className="flex flex-col gap-3 rounded-xl border p-4">

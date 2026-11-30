@@ -12,7 +12,7 @@ import Link from "next/link";
 import { startTransition, useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
-import { EmptyState } from "@/components/empty-state";
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { InlineNameInput } from "@/components/inline-name-input";
 import {
   AlertDialog,
@@ -85,7 +85,9 @@ export function TagManager({ tags }: { tags: TagWithCount[] }) {
         icon={Hash}
         title="No tags yet"
         description="Add tags to a prompt in its form. They show up here, ready to tidy."
-      />
+      >
+        <AllPromptsLink />
+      </EmptyState>
     );
   }
 
