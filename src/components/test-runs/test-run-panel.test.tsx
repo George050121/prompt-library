@@ -202,13 +202,72 @@ describe("TestRunPanel", () => {
     await user.click(within(panel).getByRole("button", { name: "Run" }));
 
     streams[0]!.send({ type: "text", text: "Sure" });
-    streams[0]!.send({ type: "error", message: "Claude declined this." });
+    streams[0]!.send({
+      type: "error",
+      error: "refused",
+      message: "Claude declined this.",
+    });
     streams[0]!.end();
 
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
       "Claude declined this.",
     );
     expect(within(panel).getByText("Sure")).toBeInTheDocument();
+    // Trying the same prompt again won't change a refusal.
+    expect(
+      within(panel).queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("tries again just the answer that failed for a passing reason", async () => {
+    const { user, panel } = await open(
+      {
+        ...single,
+        targets: [
+          { label: "Original", source: "original", runId: "r1", body: "Hi." },
+          {
+            label: "Optimized",
+            source: "optimized",
+            runId: "r1",
+            body: "Hello.",
+          },
+        ],
+      },
+      "Compare outputs",
+    );
+    await user.click(within(panel).getByRole("button", { name: "Run both" }));
+    streams[0]!.send({ type: "text", text: "Hi there." });
+    streams[0]!.send({
+      type: "done",
+      usage: { inputTokens: 5, outputTokens: 3 },
+      cutOff: false,
+    });
+    streams[0]!.end();
+    streams[1]!.send({
+      type: "error",
+      error: "rate_limited",
+      message: "Claude is busy.",
+    });
+    streams[1]!.end();
+    const optimized = within(panel).getByRole("region", { name: "Optimized" });
+
+    await user.click(
+      await within(optimized).findByRole("button", { name: "Try again" }),
+    );
+
+    expect(sent().map(({ body }) => body.source)).toEqual([
+      "original",
+      "optimized",
+      "optimized",
+    ]);
+    streams[2]!.send({ type: "text", text: "Hello!" });
+    expect(await within(optimized).findByText("Hello!")).toBeInTheDocument();
+    // The other answer stays as it was.
+    expect(
+      within(within(panel).getByRole("region", { name: "Original" })).getByText(
+        "Hi there.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("says when the answer was cut off", async () => {

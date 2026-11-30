@@ -1,6 +1,7 @@
 import "server-only";
 
 import { type ClaudeClient, streamClaude } from "@/lib/ai/claude";
+import { meterFor } from "@/lib/ai/usage";
 import { prisma } from "@/lib/db";
 import { recordPromptUse } from "@/lib/prompts/service";
 import { fillTemplate } from "@/lib/prompts/variables";
@@ -65,6 +66,7 @@ export async function* runTest(
         maxTokens: TEST_RUN_MAX_TOKENS,
         prompt: text,
         signal,
+        meter: meterFor(ownerId),
       },
       claude,
     );
@@ -91,7 +93,7 @@ export async function* runTest(
           yield event;
           break;
         case "error":
-          yield { type: "error", message: event.message };
+          yield { type: "error", error: event.error, message: event.message };
       }
     }
   } finally {

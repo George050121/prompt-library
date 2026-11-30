@@ -9,6 +9,9 @@
 /** The model AI features use unless ANTHROPIC_MODEL names another. */
 export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
+/** How many AI requests each user may make a day unless AI_DAILY_LIMIT says. */
+export const DEFAULT_AI_DAILY_LIMIT = 50;
+
 export type ClaudeConfig = {
   apiKey: string;
   model: string;
@@ -47,4 +50,26 @@ export function readClaudeConfig(
     apiKey,
     model: env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL,
   };
+}
+
+/**
+ * How many requests to Claude each user may make in any 24 hours: the whole
+ * number in AI_DAILY_LIMIT, or 50. 0 turns the AI features off for everyone.
+ * Anything else falls back to 50 (see dailyLimitProblem).
+ */
+export function readDailyLimit(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const text = env.AI_DAILY_LIMIT?.trim();
+  if (!text) return DEFAULT_AI_DAILY_LIMIT;
+  return /^\d{1,9}$/.test(text) ? Number(text) : DEFAULT_AI_DAILY_LIMIT;
+}
+
+/** What's wrong with AI_DAILY_LIMIT, for a warning at startup, or null. */
+export function dailyLimitProblem(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const text = env.AI_DAILY_LIMIT?.trim();
+  if (!text || /^\d{1,9}$/.test(text)) return null;
+  return `AI_DAILY_LIMIT should be a whole number, such as 50, but it's "${text}". Using ${DEFAULT_AI_DAILY_LIMIT}.`;
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type Anthropic from "@anthropic-ai/sdk";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -71,7 +72,20 @@ afterAll(async () => {
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.stubEnv("AI_DAILY_LIMIT", "1000");
 });
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await prisma.aiCall.deleteMany({ where: { userId: ownerId } });
+});
+
+const calls = () =>
+  prisma.aiCall.findMany({
+    where: { userId: ownerId },
+    orderBy: { createdAt: "asc" },
+  });
 
 describe("testRunText", () => {
   const values = { name: "Ada" };
@@ -212,6 +226,16 @@ describe("runTest", () => {
     const after = await usageOf();
     expect(after.usageCount).toBe(before.usageCount + 1);
     expect(after.lastUsedAt).not.toBeNull();
+    expect(await calls()).toEqual([
+      expect.objectContaining({
+        feature: "test-run",
+        outcome: "ok",
+        inputTokens: 12,
+        outputTokens: 40,
+        cacheWriteTokens: 3,
+        cacheReadTokens: 5,
+      }),
+    ]);
   });
 
   it("passes on why Claude couldn't answer, without counting a use", async () => {
@@ -230,6 +254,7 @@ describe("runTest", () => {
     ).toEqual([
       {
         type: "error",
+        error: "refused",
         message: "Claude declined this request. Try rewording the prompt.",
       },
     ]);
@@ -252,5 +277,48 @@ describe("runTest", () => {
       ),
     ).toEqual([{ type: "text", text: "Hel" }, { type: "stopped" }]);
     expect((await usageOf()).usageCount).toBe(before.usageCount + 1);
+    // The final count never came: about a token for the three characters.
+    expect(await calls()).toEqual([
+      expect.objectContaining({ outcome: "stopped", outputTokens: 1 }),
+    ]);
+  });
+
+  it("records a run the browser stopped reading partway", async () => {
+    const events = runTest(
+      ownerId,
+      promptId,
+      "Say hi.",
+      undefined,
+      fakeClaude(["Hello there", ", and more"]),
+    );
+
+    expect(await events.next()).toEqual({
+      done: false,
+      value: { type: "text", text: "Hello there" },
+    });
+    await events.return(undefined);
+
+    expect(await calls()).toEqual([
+      expect.objectContaining({ outcome: "stopped", outputTokens: 3 }),
+    ]);
+  });
+
+  it("stops at the daily limit without asking Claude", async () => {
+    vi.stubEnv("AI_DAILY_LIMIT", "0");
+    const claude = fakeClaude(["Hi"]);
+
+    expect(
+      await collect(runTest(ownerId, promptId, "Say hi.", undefined, claude)),
+    ).toEqual([
+      {
+        type: "error",
+        error: "limited",
+        message: "The AI features are turned off on this server.",
+      },
+    ]);
+    expect(
+      vi.mocked(claude.client.messages.stream as () => unknown),
+    ).not.toHaveBeenCalled();
+    expect(await calls()).toHaveLength(0);
   });
 });

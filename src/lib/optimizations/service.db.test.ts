@@ -136,12 +136,22 @@ beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+  // Every call is recorded and counts toward the daily limit.
+  vi.stubEnv("AI_DAILY_LIMIT", "1000");
 });
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await prisma.optimizationRun.deleteMany({ where: { promptId } });
+  await prisma.aiCall.deleteMany({ where: { userId: ownerId } });
 });
+
+const calls = () =>
+  prisma.aiCall.findMany({
+    where: { userId: ownerId },
+    orderBy: { createdAt: "asc" },
+  });
 
 /** The ID of the run an optimization saved. */
 function runIdOf(outcome: OptimizeOutcome): string {
@@ -788,5 +798,61 @@ describe("listOptimizations", () => {
 
     await deletePrompt(ownerId, promptId);
     expect(await listOptimizations(ownerId, promptId)).toBeNull();
+  });
+});
+
+describe("usage", () => {
+  it("records each call to Claude, both tries of a retry included", async () => {
+    const lossy = "Email {{name}} a recap.";
+    const { claude } = fakeClaude(answer(lossy), answer(lossy));
+
+    await optimizePromptVersion(ownerId, promptId, {}, claude);
+
+    const recorded = {
+      feature: "optimize@v1",
+      model: "claude-opus-5-5",
+      outcome: "ok",
+      inputTokens: 300,
+      outputTokens: 900,
+      cacheWriteTokens: 1200,
+      cacheReadTokens: 0,
+    };
+    expect(await calls()).toEqual([
+      expect.objectContaining(recorded),
+      expect.objectContaining(recorded),
+    ]);
+  });
+
+  it("records a refusal too", async () => {
+    const { claude } = fakeClaude(message({ stop_reason: "refusal" }));
+
+    await optimizePromptVersion(ownerId, promptId, {}, claude);
+
+    expect(await calls()).toEqual([
+      expect.objectContaining({ outcome: "refused", outputTokens: 900 }),
+    ]);
+  });
+
+  it("stops at the daily limit, without asking Claude or saving a run", async () => {
+    vi.stubEnv("AI_DAILY_LIMIT", "1");
+    await prisma.aiCall.create({
+      data: {
+        userId: ownerId,
+        feature: "test-run",
+        model: "claude-opus-5-5",
+        outcome: "ok",
+      },
+    });
+    const { claude, stream } = fakeClaude(answer(BODY));
+
+    expect(await optimizePromptVersion(ownerId, promptId, {}, claude)).toEqual({
+      ok: false,
+      error: "limited",
+      message:
+        "You've reached the limit of 1 AI request a day. You can make another in about 24 hours.",
+    });
+    expect(stream).not.toHaveBeenCalled();
+    expect(await runs()).toHaveLength(0);
+    expect(await calls()).toHaveLength(1);
   });
 });

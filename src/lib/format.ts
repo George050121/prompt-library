@@ -73,3 +73,14 @@ export function modelName(id: string): string {
   const version = minor === undefined ? major : `${major}.${minor}`;
   return `Claude ${family!.charAt(0).toUpperCase()}${family!.slice(1)} ${version}`;
 }
+
+const dollars = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "USD",
+});
+
+/** "$0.84", "$0.00", or "less than $0.01" for a fraction of a cent. */
+export function formatCost(dollarAmount: number): string {
+  if (dollarAmount > 0 && dollarAmount < 0.005) return "less than $0.01";
+  return dollars.format(dollarAmount);
+}

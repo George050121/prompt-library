@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   askClaudeFor,
   type ClaudeClient,
+  type ClaudeMeter,
   type ClaudeResult,
 } from "@/lib/ai/claude";
 
@@ -83,15 +84,18 @@ export function optimizerMessage({
 /**
  * Asks Claude to optimize a prompt. Thinks at medium effort: enough to judge
  * what a prompt needs without making the author wait long. Without an API key,
- * the result says the AI features aren't set up.
+ * the result says the AI features aren't set up. With a meter, the call
+ * counts against the user's daily limit and is recorded.
  */
 export function optimizePrompt(
   input: OptimizerInput,
   claude?: ClaudeClient,
+  meter?: ClaudeMeter,
 ): Promise<ClaudeResult<OptimizerResult>> {
   return askClaudeFor(
     {
       feature: `optimize@v${OPTIMIZER_PROMPT_VERSION}`,
+      meter,
       effort: "medium",
       maxTokens: 16_000,
       system: OPTIMIZER_SYSTEM_PROMPT,

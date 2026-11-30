@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { excerpt, formatRelativeTime, modelName, pluralize } from "./format";
+import {
+  excerpt,
+  formatCost,
+  formatRelativeTime,
+  modelName,
+  pluralize,
+} from "./format";
 
 const now = new Date("2026-11-22T12:00:00Z");
 const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000);
@@ -65,5 +71,14 @@ describe("modelName", () => {
 
   it("shows anything else as it is", () => {
     expect(modelName("my-model")).toBe("my-model");
+  });
+});
+
+describe("formatCost", () => {
+  it("shows dollars and cents, and a fraction of a cent as less", () => {
+    expect(formatCost(0)).toBe("$0.00");
+    expect(formatCost(0.004)).toBe("less than $0.01");
+    expect(formatCost(0.84)).toBe("$0.84");
+    expect(formatCost(1234.5)).toBe("$1,234.50");
   });
 });

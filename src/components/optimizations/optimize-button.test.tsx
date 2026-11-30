@@ -197,6 +197,26 @@ describe("OptimizeButton", () => {
     );
   });
 
+  it("doesn't offer to try the same thing again after a refusal", async () => {
+    optimizeAction.mockResolvedValue({
+      ok: false,
+      error: "refused",
+      message: "Claude declined this request. Try rewording the prompt.",
+    });
+    const { user } = setup();
+    const dialog = await openDialog(user);
+
+    await user.click(submit(dialog));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Claude declined this request.",
+    );
+    expect(
+      within(dialog).queryByRole("button", { name: "Try again" }),
+    ).not.toBeInTheDocument();
+    expect(submit(dialog)).toBeEnabled();
+  });
+
   it("says so when the server can't be reached", async () => {
     optimizeAction.mockRejectedValue(new Error("Failed to fetch"));
     const { user } = setup();
