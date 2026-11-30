@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { Library } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
-import { EmptyState } from "./empty-state";
+import { AllPromptsLink, EmptyState } from "./empty-state";
 
 describe("EmptyState", () => {
   it("shows the title and description", () => {
@@ -32,5 +32,24 @@ describe("EmptyState", () => {
     expect(
       screen.getByRole("button", { name: "Create a prompt" }),
     ).toBeInTheDocument();
+  });
+
+  it("can be the page's main heading", () => {
+    render(<EmptyState icon={Library} heading="h1" title="Page not found" />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Page not found" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("AllPromptsLink", () => {
+  it("goes back to the library", () => {
+    render(<AllPromptsLink />);
+
+    expect(screen.getByRole("link", { name: "All prompts" })).toHaveAttribute(
+      "href",
+      "/",
+    );
   });
 });

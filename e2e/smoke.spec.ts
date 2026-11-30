@@ -26,3 +26,20 @@ test("signed-out visitors are sent to sign-in and their destination is kept", as
     page.getByRole("heading", { name: "Sign in to Prompt Library" }),
   ).toBeVisible();
 });
+
+test("an address that isn't a page shows the not-found page, with a way back", async ({
+  page,
+}) => {
+  // Under /sign-in, so the proxy lets a signed-out visitor through to it.
+  const response = await page.goto("/sign-in/no-such-page");
+
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle("Page not found · Prompt Library");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "All prompts" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+});

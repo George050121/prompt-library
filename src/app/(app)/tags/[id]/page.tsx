@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { EmptyState } from "@/components/empty-state";
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,7 +66,9 @@ async function TagContents({ params, searchParams }: PageProps<"/tags/[id]">) {
             icon={Hash}
             title="No prompts with this tag"
             description="Add it to a prompt in the prompt's form, or select prompts in the list view and use Add tag."
-          />
+          >
+            <AllPromptsLink />
+          </EmptyState>
         }
       />
     </>

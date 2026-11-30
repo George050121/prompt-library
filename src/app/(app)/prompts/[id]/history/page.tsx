@@ -126,7 +126,19 @@ async function History({
               compare={compared?.version ?? null}
               view={query.view}
             />
-          ) : null}
+          ) : (
+            <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+              This is the only version so far. Each time you save a change, the
+              earlier text is kept here, so you can compare versions and restore
+              one.{" "}
+              <Link
+                href={`/prompts/${prompt.id}/edit`}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Edit the prompt
+              </Link>
+            </p>
+          )}
 
           {after ? (
             <VersionDiff

@@ -1,10 +1,12 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { EmptyState } from "@/components/empty-state";
 import { OptimizationList } from "@/components/optimizations/optimization-list";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pluralize } from "@/lib/format";
 import { getMyOptimizationHistory } from "@/lib/optimizations/queries";
@@ -46,17 +48,31 @@ async function Optimizations({
           <span className="truncate">{history.prompt.title}</span>
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">Optimizations</h1>
-        <p className="text-sm text-muted-foreground">
-          {history.total > 0
-            ? `${pluralize(history.total, "suggestion")} from Claude, newest first.`
-            : "No optimizations yet. Use Optimize on the prompt's page to get Claude's suggestions."}
-        </p>
+        {history.total > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {pluralize(history.total, "suggestion")} from Claude, newest first.
+          </p>
+        ) : null}
       </div>
       {history.total > 0 ? (
         <div className="max-w-3xl">
           <OptimizationList promptId={id} runs={history.runs} now={now} />
         </div>
-      ) : null}
+      ) : (
+        <EmptyState
+          icon={Sparkles}
+          title="No optimizations yet"
+          description="Use Optimize on the prompt’s page to get Claude’s suggestions. You see what would change, and why, before your prompt is touched."
+        >
+          <Link
+            href={`/prompts/${id}`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <ArrowLeft data-icon="inline-start" aria-hidden />
+            Back to the prompt
+          </Link>
+        </EmptyState>
+      )}
     </>
   );
 }

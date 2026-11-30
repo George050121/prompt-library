@@ -194,6 +194,14 @@ async function drop(
           : (Object.values(result.fieldErrors).flat()[0] ??
               "Couldn't move the folder."),
       );
+      return;
+    }
+    // Into another folder, say so, as "Move to…" does. Dropped above or below
+    // a row, the folder's new place in the sidebar shows it worked.
+    if (position === "inside") {
+      toast.success(
+        `Moved “${shorten(item.name)}” into “${shorten(target.name)}”.`,
+      );
     }
   } catch {
     toast.error(

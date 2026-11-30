@@ -7,6 +7,7 @@ import {
   SidebarCategoriesSkeleton,
 } from "@/components/categories/sidebar-categories";
 import { LibraryDnd } from "@/components/dnd/library-dnd";
+import { SidebarSectionBoundary } from "@/components/errors/section-errors";
 import {
   SidebarFolders,
   SidebarFoldersSkeleton,
@@ -24,7 +25,9 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 // Signed-out visitors are redirected by src/proxy.ts. The shell itself doesn't
 // read the session at the top level (that would hold up the whole page under
 // Cache Components); the user menu, folders, categories and tags do, each
-// inside its own Suspense boundary.
+// inside its own Suspense boundary, and each inside its own error boundary, so
+// one that fails to load doesn't take the rest of the shell with it. A page
+// that fails gets (app)/error.tsx, inside the shell.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     // Prompts in the page can be dragged onto folders in the sidebar, so drag
@@ -35,19 +38,25 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <ShortcutsProvider>
           <AppSidebar
             folders={
-              <Suspense fallback={<SidebarFoldersSkeleton />}>
-                <SidebarFolders />
-              </Suspense>
+              <SidebarSectionBoundary title="Folders">
+                <Suspense fallback={<SidebarFoldersSkeleton />}>
+                  <SidebarFolders />
+                </Suspense>
+              </SidebarSectionBoundary>
             }
             categories={
-              <Suspense fallback={<SidebarCategoriesSkeleton />}>
-                <SidebarCategories />
-              </Suspense>
+              <SidebarSectionBoundary title="Categories">
+                <Suspense fallback={<SidebarCategoriesSkeleton />}>
+                  <SidebarCategories />
+                </Suspense>
+              </SidebarSectionBoundary>
             }
             tags={
-              <Suspense fallback={<SidebarTagsSkeleton />}>
-                <SidebarTags />
-              </Suspense>
+              <SidebarSectionBoundary title="Tags">
+                <Suspense fallback={<SidebarTagsSkeleton />}>
+                  <SidebarTags />
+                </Suspense>
+              </SidebarSectionBoundary>
             }
           />
           <SidebarInset>

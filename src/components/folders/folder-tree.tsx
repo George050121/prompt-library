@@ -249,6 +249,7 @@ export function FolderTree({
       try {
         const result = await createFolderAction({ name, parentId });
         if (!result.ok) return failureMessage(result, "create");
+        toast.success(`Created folder “${shorten(result.data.name)}”`);
         startTransition(() => setEditing(null));
         return null;
       } catch {
@@ -259,6 +260,7 @@ export function FolderTree({
       try {
         const result = await renameFolderAction(id, { name });
         if (!result.ok) return failureMessage(result, "rename");
+        toast.success(`Renamed to “${shorten(result.data.name)}”`);
         startTransition(() => setEditing(null));
         return null;
       } catch {

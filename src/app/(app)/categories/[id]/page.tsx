@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { EmptyState } from "@/components/empty-state";
+import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -72,7 +72,9 @@ async function CategoryContents({
             icon={Shapes}
             title="No prompts in this category yet"
             description="Choose it in a prompt’s form, or select prompts in the list view and use Set category."
-          />
+          >
+            <AllPromptsLink />
+          </EmptyState>
         }
       />
     </>

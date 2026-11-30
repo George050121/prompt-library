@@ -6,7 +6,8 @@ import { exportLibrary } from "@/lib/import-export/service";
 import { getCurrentUser } from "@/lib/session";
 
 // Downloads the signed-in user's library, or one folder of it, as a JSON file
-// or a zip of Markdown files. It's opened as a link, so problems are text.
+// or a zip of Markdown files. The app fetches it (see ExportLink) and shows
+// a problem's plain text as a message; opened as a link, the text is the page.
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();

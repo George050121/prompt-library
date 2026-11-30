@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPromptAction, updatePromptAction } from "@/lib/prompts/actions";
@@ -47,14 +48,15 @@ const saved: PromptFormValues = {
   note: "",
 };
 
-// What the actions return on success. The form only reads the ID.
-const ok = (id: string) =>
-  ({ ok: true, data: { id } }) as Awaited<
+// What the actions return on success. The form only reads the ID and title.
+const ok = (id: string, title = saved.title) =>
+  ({ ok: true, data: { id, title } }) as Awaited<
     ReturnType<typeof createPromptAction>
   >;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(toast, "success");
 });
 
 function renderCreate() {
@@ -106,7 +108,7 @@ describe("creating a prompt", () => {
 
   it("saves every field and opens the new prompt", async () => {
     const user = userEvent.setup();
-    createAction.mockResolvedValue(ok("new-id"));
+    createAction.mockResolvedValue(ok("new-id", "Hello"));
     renderCreate();
 
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Hello");
@@ -146,11 +148,12 @@ describe("creating a prompt", () => {
       note: "First draft",
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/new-id"));
+    expect(toast.success).toHaveBeenCalledWith("Created “Hello”");
   });
 
   it("starts in the folder it was created from", async () => {
     const user = userEvent.setup();
-    createAction.mockResolvedValue(ok("new-id"));
+    createAction.mockResolvedValue(ok("new-id", "Hello"));
     render(
       <PromptForm
         options={options}
@@ -289,6 +292,7 @@ describe("editing a prompt", () => {
       note: "Shorter",
     });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/p1"));
+    expect(toast.success).toHaveBeenCalledWith("Saved “Follow-up email”");
   });
 
   it("saves with Cmd+S or Ctrl+S", async () => {

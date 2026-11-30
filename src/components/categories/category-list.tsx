@@ -101,6 +101,7 @@ export function CategoryList({
     try {
       const result = await createCategoryAction({ name });
       if (!result.ok) return failureMessage(result, "create");
+      toast.success(`Created category “${shorten(result.data.name)}”`);
       startTransition(() => setCreating(false));
       return null;
     } catch {
@@ -112,6 +113,7 @@ export function CategoryList({
     try {
       const result = await updateCategoryAction(id, { name });
       if (!result.ok) return failureMessage(result, "rename");
+      toast.success(`Renamed to “${shorten(result.data.name)}”`);
       startTransition(() => setRenamingId(null));
       return null;
     } catch {

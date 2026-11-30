@@ -12,6 +12,7 @@ import {
   useState,
   useTransition,
 } from "react";
+import { toast } from "sonner";
 
 import { OptimizeButton } from "@/components/optimizations/optimize-button";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -28,7 +29,7 @@ import {
 } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
-import { pluralize } from "@/lib/format";
+import { pluralize, shorten } from "@/lib/format";
 import { setLeaveGuard } from "@/lib/leave-guard";
 import { optimizationHref } from "@/lib/optimizations/paths";
 import { versionNote } from "@/lib/optimizations/schemas";
@@ -198,6 +199,8 @@ export function PromptForm({
         if (result.ok) {
           setSaved(true);
           resetOnHide.current = true;
+          const title = shorten(result.data.title);
+          toast.success(isEdit ? `Saved “${title}”` : `Created “${title}”`);
           router.push(`/prompts/${result.data.id}`);
         } else if (result.error === "invalid") {
           showErrors(result.fieldErrors);
