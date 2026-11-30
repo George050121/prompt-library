@@ -11,21 +11,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import {
   fillTemplateParts,
   type TemplateVariable,
-  valueFor,
   type VariableValues,
 } from "@/lib/prompts/variables";
 import { cn } from "@/lib/utils";
+
+import { VariableFields } from "./variable-fields";
 
 /**
  * The form Copy opens for a prompt with {{variables}}: one field per variable,
@@ -88,39 +82,11 @@ export function FillVariablesDialog({
           }}
           className="-mx-4 flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-1"
         >
-          <FieldGroup className="gap-4">
-            {variables.map((variable, index) => {
-              const fieldId = `${id}-${index}`;
-              const hintId = `${fieldId}-hint`;
-              const hasDefault = variable.defaultValue !== null;
-              return (
-                <Field key={variable.name}>
-                  <FieldLabel htmlFor={fieldId}>{variable.name}</FieldLabel>
-                  <Textarea
-                    id={fieldId}
-                    rows={1}
-                    value={valueFor(values, variable.name)}
-                    onChange={(event) =>
-                      onValuesChange({
-                        ...values,
-                        [variable.name]: event.target.value,
-                      })
-                    }
-                    placeholder={variable.defaultValue || undefined}
-                    className="max-h-48 min-h-9 resize-none"
-                    aria-describedby={hasDefault ? hintId : undefined}
-                  />
-                  {hasDefault ? (
-                    <FieldDescription id={hintId}>
-                      {variable.defaultValue
-                        ? `Leave empty to use “${variable.defaultValue}”.`
-                        : "Leave empty to leave it out."}
-                    </FieldDescription>
-                  ) : null}
-                </Field>
-              );
-            })}
-          </FieldGroup>
+          <VariableFields
+            variables={variables}
+            values={values}
+            onValuesChange={onValuesChange}
+          />
 
           <section aria-labelledby={`${id}-preview`} className="space-y-2">
             <div className="flex items-baseline justify-between gap-2">

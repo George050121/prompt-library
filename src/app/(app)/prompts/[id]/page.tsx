@@ -1,4 +1,3 @@
-import { FlaskConical } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,7 +13,7 @@ import {
   UpdatedAt,
 } from "@/components/prompts/prompt-meta";
 import { TemplateText } from "@/components/prompts/template-text";
-import { Button } from "@/components/ui/button";
+import { TestRunPanel } from "@/components/test-runs/test-run-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
@@ -118,7 +117,8 @@ async function PromptDetails({
               <dd>
                 <UpdatedAt date={prompt.updatedAt} now={now} />
               </dd>
-              <dt className="text-muted-foreground">Copied</dt>
+              {/* Copies and test runs both count. */}
+              <dt className="text-muted-foreground">Used</dt>
               <dd>
                 {prompt.usageCount > 0
                   ? pluralize(prompt.usageCount, "time")
@@ -148,7 +148,7 @@ async function PromptDetails({
             </dl>
           </section>
 
-          {/* Optimize and Test run (PRO-33) use Claude. */}
+          {/* Optimize and Test run use Claude. */}
           <section
             aria-labelledby="prompt-ai"
             className="rounded-xl border p-4"
@@ -161,7 +161,7 @@ async function PromptDetails({
               className="mt-1 mb-3 text-sm text-muted-foreground"
             >
               {aiReady
-                ? "Let Claude suggest a better version. You'll see what it changed and why before your prompt is touched. Test runs are coming soon."
+                ? "Let Claude suggest a better version, and see what it changed and why before your prompt is touched. Or test-run the prompt to see what it produces."
                 : CLAUDE_ERROR_MESSAGES.not_set_up}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -171,10 +171,15 @@ async function PromptDetails({
                 ready={aiReady}
                 describedBy={aiReady ? undefined : "prompt-ai-description"}
               />
-              <Button variant="outline" disabled>
-                <FlaskConical data-icon="inline-start" aria-hidden />
-                Test run
-              </Button>
+              <TestRunPanel
+                promptId={prompt.id}
+                title={prompt.title}
+                targets={[
+                  { label: "Answer", source: "current", body: prompt.body },
+                ]}
+                ready={aiReady}
+                describedBy={aiReady ? undefined : "prompt-ai-description"}
+              />
             </div>
           </section>
         </aside>
