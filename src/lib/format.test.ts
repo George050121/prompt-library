@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { excerpt, formatRelativeTime, pluralize } from "./format";
+import { excerpt, formatRelativeTime, modelName, pluralize } from "./format";
 
 const now = new Date("2026-11-22T12:00:00Z");
 const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000);
@@ -53,5 +53,17 @@ describe("pluralize", () => {
     expect(pluralize(1, "prompt")).toBe("1 prompt");
     expect(pluralize(21, "prompt")).toBe("21 prompts");
     expect(pluralize(1200, "prompt")).toBe("1,200 prompts");
+  });
+});
+
+describe("modelName", () => {
+  it("names Claude models for people", () => {
+    expect(modelName("claude-opus-5-5")).toBe("Claude Opus 5.5");
+    expect(modelName("claude-sonnet-5")).toBe("Claude Sonnet 5");
+    expect(modelName("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
+  });
+
+  it("shows anything else as it is", () => {
+    expect(modelName("my-model")).toBe("my-model");
   });
 });

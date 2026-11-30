@@ -61,3 +61,15 @@ export function pluralize(
 export function shorten(text: string, max = 60): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
+
+/**
+ * A Claude model's name for people: "claude-opus-5-5" is "Claude Opus 5.5".
+ * Anything that doesn't look like a Claude model ID is shown as it is.
+ */
+export function modelName(id: string): string {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (!match) return id;
+  const [, family, major, minor] = match;
+  const version = minor === undefined ? major : `${major}.${minor}`;
+  return `Claude ${family!.charAt(0).toUpperCase()}${family!.slice(1)} ${version}`;
+}
