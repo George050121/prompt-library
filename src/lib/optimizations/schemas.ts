@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { shorten } from "@/lib/format";
+import { PROMPT_LIMITS } from "@/lib/prompts/schemas";
+
 // Input for optimizing a prompt. Shared by the server action and the Optimize
 // dialog's goal picker.
 
@@ -40,6 +43,16 @@ export const optimizeInputSchema = z.object({
     )
     .optional()
     .transform((goal) => goal || undefined),
+  // Trying again: the run this one replaces, discarded once it's saved.
+  replaces: z.string().trim().min(1).optional(),
 });
+
+/**
+ * The note saved with the version an accepted suggestion creates: Claude's
+ * summary, shortened to fit.
+ */
+export function versionNote(summary: string): string {
+  return shorten(summary.trim(), PROMPT_LIMITS.note);
+}
 
 export type OptimizeInput = z.input<typeof optimizeInputSchema>;

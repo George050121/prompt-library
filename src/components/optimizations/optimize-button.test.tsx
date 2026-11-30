@@ -238,6 +238,40 @@ describe("OptimizeButton", () => {
     expect(screen.getByRole("button", { name: "Optimize" })).toBeDisabled();
   });
 
+  it("tries again from the same goal, replacing the suggestion", async () => {
+    optimizeAction.mockResolvedValue(success("run2"));
+    const { user } = setup({ goal: "a warmer tone", replaces: "run1" });
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Try again" });
+    expect(
+      within(dialog).getByRole("radio", { name: "Something else" }),
+    ).toBeChecked();
+    expect(
+      within(dialog).getByRole("textbox", { name: "Your goal" }),
+    ).toHaveValue("a warmer tone");
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+
+    expect(optimizeAction).toHaveBeenCalledWith("p1", {
+      goal: "a warmer tone",
+      replaces: "run1",
+    });
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/prompts/p1/optimizations/run2"),
+    );
+  });
+
+  it("starts from a preset goal used before", async () => {
+    const { user } = setup({ goal: "shorter", replaces: "run1" });
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Try again" });
+
+    expect(
+      within(dialog).getByRole("radio", { name: "Shorter" }),
+    ).toBeChecked();
+  });
+
   it("doesn't submit a form it's placed in", async () => {
     optimizeAction.mockResolvedValue(success());
     const onSubmit = vi.fn((event: { preventDefault(): void }) =>

@@ -18,12 +18,13 @@ import {
   placeholderChanges,
 } from "@/lib/ai/optimizer/optimize";
 import { prisma } from "@/lib/db";
-import { PromptNotFoundError } from "@/lib/prompts/service";
+import { addVersion, PromptNotFoundError } from "@/lib/prompts/service";
 
-import { OPTIMIZE_MAX_LENGTH, tooLongToOptimize } from "./schemas";
+import { OPTIMIZE_MAX_LENGTH, tooLongToOptimize, versionNote } from "./schemas";
 
 // Optimizing a prompt: Claude rewrites its current version, and the result is
-// saved as a pending run for the user to accept, edit or discard (PRO-32).
+// saved as a pending run for the user to accept (as is or edited first) or
+// discard.
 
 export type OptimizationDTO = {
   /** The run's ID. */
@@ -60,18 +61,41 @@ export type OptimizationReview = OptimizationDTO & {
   /** The version that was optimized. */
   original: { title: string; body: string };
   /** The prompt as it is now, which may have moved past the original. */
-  prompt: { title: string; currentVersion: number };
+  prompt: { title: string; bodyLength: number; currentVersion: number };
+  /** The version accepting it created, if it was accepted with changes. */
+  resultVersion: number | null;
 };
 
 export type OptimizeOutcome =
   | { ok: true; data: OptimizationDTO }
   | { ok: false; error: ClaudeErrorKind; message: string };
 
+/** Why a run couldn't be accepted or discarded. */
+export type DecisionFailure =
+  | { ok: false; error: "not_found" }
+  | {
+      ok: false;
+      error: "decided";
+      status: Exclude<OptimizationStatus, "PENDING">;
+    };
+
+export type AcceptOutcome =
+  | {
+      ok: true;
+      /** The version that's now current, and whether accepting created it. */
+      data: { version: number; changed: boolean };
+    }
+  | DecisionFailure;
+
+export type DiscardOutcome = { ok: true } | DecisionFailure;
+
 /**
  * Optimizes the current version of the owner's prompt (not in the trash),
  * toward the goal if there is one, and saves the result as a pending run.
  * When the result loses a variable, Claude gets one more try that names what
- * was lost; if that loses some too, the result says which.
+ * was lost; if that loses some too, the result says which. Trying again
+ * passes the run this one `replaces`, which is discarded once this one is
+ * saved, if it's still pending.
  *
  * Throws PromptNotFoundError for a prompt the owner doesn't have. Anything
  * Claude can't do (refused, rate limited, not set up…) comes back as a
@@ -80,7 +104,7 @@ export type OptimizeOutcome =
 export async function optimizePromptVersion(
   ownerId: string,
   promptId: string,
-  goal?: string,
+  { goal, replaces }: { goal?: string; replaces?: string } = {},
   claude?: ClaudeClient,
 ): Promise<OptimizeOutcome> {
   const prompt = await prisma.prompt.findFirst({
@@ -145,8 +169,109 @@ export async function optimizePromptVersion(
       cachedTokens: usage.cacheReadTokens,
     },
   });
+  if (replaces) {
+    await prisma.optimizationRun.updateMany({
+      where: { id: replaces, promptId, ownerId, status: "PENDING" },
+      data: { status: "DISCARDED" },
+    });
+  }
 
   return { ok: true, data: toDTO(run, version) };
+}
+
+/**
+ * Accepts one of the owner's pending runs: its optimized text becomes the
+ * prompt's text, saved as a new version marked as optimized, with Claude's
+ * summary as the note. The title stays. Restoring the previous version undoes
+ * it. If the prompt already has that text, no version is saved, but the run
+ * still counts as accepted.
+ */
+export async function acceptOptimization(
+  ownerId: string,
+  promptId: string,
+  runId: string,
+): Promise<AcceptOutcome> {
+  return prisma.$transaction(async (tx) => {
+    const failed = await decide(tx, ownerId, promptId, runId, "ACCEPTED");
+    if (failed) return failed;
+    const run = await tx.optimizationRun.findUniqueOrThrow({
+      where: { id: runId },
+      select: {
+        optimizedBody: true,
+        summary: true,
+        prompt: { select: { title: true, body: true } },
+      },
+    });
+
+    if (run.optimizedBody === run.prompt.body) {
+      const latest = await tx.promptVersion.findFirstOrThrow({
+        where: { promptId },
+        orderBy: { version: "desc" },
+        select: { version: true },
+      });
+      return { ok: true, data: { version: latest.version, changed: false } };
+    }
+
+    const version = await addVersion(tx, promptId, {
+      title: run.prompt.title,
+      body: run.optimizedBody,
+      source: "OPTIMIZED",
+      note: versionNote(run.summary),
+    });
+    await tx.prompt.update({
+      where: { id: promptId },
+      data: { body: run.optimizedBody },
+    });
+    await tx.optimizationRun.update({
+      where: { id: runId },
+      data: { resultVersionId: version.id },
+    });
+    return { ok: true, data: { version: version.version, changed: true } };
+  });
+}
+
+/**
+ * Discards one of the owner's pending runs. The prompt doesn't change, and
+ * the run stays in its history, marked discarded.
+ */
+export async function discardOptimization(
+  ownerId: string,
+  promptId: string,
+  runId: string,
+): Promise<DiscardOutcome> {
+  return prisma.$transaction(
+    async (tx) =>
+      (await decide(tx, ownerId, promptId, runId, "DISCARDED")) ?? {
+        ok: true,
+      },
+  );
+}
+
+/**
+ * Marks a pending run of the owner's, for a prompt not in the trash, as
+ * decided. Returns why it couldn't, or null if it did. Two decisions at once
+ * can't both win: the second finds the run no longer pending.
+ */
+async function decide(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  promptId: string,
+  runId: string,
+  status: Exclude<OptimizationStatus, "PENDING">,
+): Promise<DecisionFailure | null> {
+  const where = { id: runId, promptId, ownerId, prompt: { deletedAt: null } };
+  const { count } = await tx.optimizationRun.updateMany({
+    where: { ...where, status: "PENDING" },
+    data: { status },
+  });
+  if (count === 1) return null;
+  const run = await tx.optimizationRun.findFirst({
+    where,
+    select: { status: true },
+  });
+  return run && run.status !== "PENDING"
+    ? { ok: false, error: "decided", status: run.status }
+    : { ok: false, error: "not_found" };
 }
 
 /**
@@ -162,9 +287,11 @@ export async function getOptimization(
     where: { id: runId, promptId, ownerId, prompt: { deletedAt: null } },
     include: {
       inputVersion: { select: { version: true, title: true, body: true } },
+      resultVersion: { select: { version: true } },
       prompt: {
         select: {
           title: true,
+          body: true,
           versions: {
             orderBy: { version: "desc" },
             take: 1,
@@ -182,8 +309,10 @@ export async function getOptimization(
     original: { title: inputVersion.title, body: inputVersion.body },
     prompt: {
       title: prompt.title,
+      bodyLength: prompt.body.length,
       currentVersion: prompt.versions[0]?.version ?? inputVersion.version,
     },
+    resultVersion: run.resultVersion?.version ?? null,
   };
 }
 

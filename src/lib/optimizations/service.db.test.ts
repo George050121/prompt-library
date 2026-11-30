@@ -18,11 +18,14 @@ import {
   createPrompt,
   deletePrompt,
   PromptNotFoundError,
+  restoreVersion,
   updatePrompt,
 } from "@/lib/prompts/service";
 
 import { OPTIMIZE_MAX_LENGTH } from "./schemas";
 import {
+  acceptOptimization,
+  discardOptimization,
   getOptimization,
   type OptimizeOutcome,
   optimizePromptVersion,
@@ -160,7 +163,7 @@ describe("optimizePromptVersion", () => {
     const outcome = await optimizePromptVersion(
       ownerId,
       promptId,
-      "shorter",
+      { goal: "shorter" },
       claude,
     );
 
@@ -218,12 +221,7 @@ describe("optimizePromptVersion", () => {
       answer(kept),
     );
 
-    const outcome = await optimizePromptVersion(
-      ownerId,
-      promptId,
-      undefined,
-      claude,
-    );
+    const outcome = await optimizePromptVersion(ownerId, promptId, {}, claude);
 
     expect(sent()).toHaveLength(2);
     expect(sent()[0]).not.toContain("Keep each of these");
@@ -247,12 +245,7 @@ describe("optimizePromptVersion", () => {
     const lossy = "Email {{name}} a recap.";
     const { claude } = fakeClaude(answer(lossy), answer(lossy));
 
-    const outcome = await optimizePromptVersion(
-      ownerId,
-      promptId,
-      undefined,
-      claude,
-    );
+    const outcome = await optimizePromptVersion(ownerId, promptId, {}, claude);
 
     expect(outcome).toMatchObject({
       ok: true,
@@ -270,7 +263,7 @@ describe("optimizePromptVersion", () => {
     );
 
     expect(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+      await optimizePromptVersion(ownerId, promptId, {}, claude),
     ).toMatchObject({
       ok: true,
       data: { optimizedPrompt: lossy, lostVariables: ["{{topic}}"] },
@@ -284,7 +277,7 @@ describe("optimizePromptVersion", () => {
       ),
     );
     expect(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+      await optimizePromptVersion(ownerId, promptId, {}, claude),
     ).toMatchObject({ ok: true, data: { addedVariables: ["{{sender}}"] } });
   });
 
@@ -296,9 +289,7 @@ describe("optimizePromptVersion", () => {
       } as unknown as Partial<BetaMessage>),
     );
 
-    expect(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
-    ).toEqual({
+    expect(await optimizePromptVersion(ownerId, promptId, {}, claude)).toEqual({
       ok: false,
       error: "refused",
       message: CLAUDE_ERROR_MESSAGES.refused,
@@ -315,9 +306,7 @@ describe("optimizePromptVersion", () => {
       } as Partial<BetaMessage>),
     );
 
-    expect(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
-    ).toEqual({
+    expect(await optimizePromptVersion(ownerId, promptId, {}, claude)).toEqual({
       ok: false,
       error: "failed",
       message: CLAUDE_ERROR_MESSAGES.failed,
@@ -332,12 +321,7 @@ describe("optimizePromptVersion", () => {
     });
     const { claude, stream } = fakeClaude(answer("unused"));
 
-    const outcome = await optimizePromptVersion(
-      ownerId,
-      long.id,
-      undefined,
-      claude,
-    );
+    const outcome = await optimizePromptVersion(ownerId, long.id, {}, claude);
 
     expect(outcome).toEqual({
       ok: false,
@@ -351,13 +335,13 @@ describe("optimizePromptVersion", () => {
   it("only optimizes the owner's prompts, not in the trash", async () => {
     const { claude, stream } = fakeClaude(answer("unused"));
     await expect(
-      optimizePromptVersion(otherId, promptId, undefined, claude),
+      optimizePromptVersion(otherId, promptId, {}, claude),
     ).rejects.toThrow(PromptNotFoundError);
 
     const trashed = await createPrompt(ownerId, { title: "Old", body: "Old." });
     await deletePrompt(ownerId, trashed.id);
     await expect(
-      optimizePromptVersion(ownerId, trashed.id, undefined, claude),
+      optimizePromptVersion(ownerId, trashed.id, {}, claude),
     ).rejects.toThrow(PromptNotFoundError);
     expect(stream).not.toHaveBeenCalled();
   });
@@ -368,7 +352,12 @@ describe("getOptimization", () => {
     const lossy = "Email {{name}} a recap, signed {{sender}}.";
     const { claude } = fakeClaude(answer(lossy), answer(lossy));
     const runId = runIdOf(
-      await optimizePromptVersion(ownerId, promptId, "shorter", claude),
+      await optimizePromptVersion(
+        ownerId,
+        promptId,
+        { goal: "shorter" },
+        claude,
+      ),
     );
 
     expect(await getOptimization(ownerId, promptId, runId)).toMatchObject({
@@ -396,7 +385,7 @@ describe("getOptimization", () => {
     });
     const { claude } = fakeClaude(answer("Say hello."));
     const runId = runIdOf(
-      await optimizePromptVersion(ownerId, prompt.id, undefined, claude),
+      await optimizePromptVersion(ownerId, prompt.id, {}, claude),
     );
     await updatePrompt(ownerId, prompt.id, {
       title: "Greeting",
@@ -413,7 +402,7 @@ describe("getOptimization", () => {
   it("only finds the owner's runs, under their own prompt", async () => {
     const { claude } = fakeClaude(answer(BODY));
     const runId = runIdOf(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+      await optimizePromptVersion(ownerId, promptId, {}, claude),
     );
     const elsewhere = await createPrompt(ownerId, {
       title: "Other",
@@ -429,7 +418,7 @@ describe("getOptimization", () => {
     const prompt = await createPrompt(ownerId, { title: "Old", body: "Old." });
     const { claude } = fakeClaude(answer("Older."));
     const runId = runIdOf(
-      await optimizePromptVersion(ownerId, prompt.id, undefined, claude),
+      await optimizePromptVersion(ownerId, prompt.id, {}, claude),
     );
     await deletePrompt(ownerId, prompt.id);
 
@@ -439,7 +428,7 @@ describe("getOptimization", () => {
   it("shows saved changes it can't read as none", async () => {
     const { claude } = fakeClaude(answer(BODY));
     const runId = runIdOf(
-      await optimizePromptVersion(ownerId, promptId, undefined, claude),
+      await optimizePromptVersion(ownerId, promptId, {}, claude),
     );
     await prisma.optimizationRun.update({
       where: { id: runId },
@@ -449,5 +438,270 @@ describe("getOptimization", () => {
     expect(await getOptimization(ownerId, promptId, runId)).toMatchObject({
       changes: [],
     });
+  });
+});
+
+/** A new prompt of the owner's, with a pending suggestion for it. */
+async function promptWithSuggestion(
+  optimized = "Say hello, warmly.",
+  summary = "Made it warmer.",
+) {
+  const prompt = await createPrompt(ownerId, {
+    title: "Greeting",
+    body: "Say hi.",
+  });
+  const { claude } = fakeClaude(answer(optimized, summary));
+  const runId = runIdOf(
+    await optimizePromptVersion(ownerId, prompt.id, {}, claude),
+  );
+  return { promptId: prompt.id, runId };
+}
+
+const runOf = (id: string) =>
+  prisma.optimizationRun.findUniqueOrThrow({ where: { id } });
+
+const versionsOf = (promptId: string) =>
+  prisma.promptVersion.findMany({
+    where: { promptId },
+    orderBy: { version: "asc" },
+  });
+
+describe("acceptOptimization", () => {
+  it("saves the suggestion as a new version, which restoring undoes", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+
+    expect(await acceptOptimization(ownerId, promptId, runId)).toEqual({
+      ok: true,
+      data: { version: 2, changed: true },
+    });
+
+    const versions = await versionsOf(promptId);
+    expect(versions[1]).toMatchObject({
+      version: 2,
+      title: "Greeting",
+      body: "Say hello, warmly.",
+      source: "OPTIMIZED",
+      note: "Made it warmer.",
+    });
+    expect(
+      await prisma.prompt.findUniqueOrThrow({ where: { id: promptId } }),
+    ).toMatchObject({ title: "Greeting", body: "Say hello, warmly." });
+    expect(await runOf(runId)).toMatchObject({
+      status: "ACCEPTED",
+      resultVersionId: versions[1]!.id,
+    });
+    expect(await getOptimization(ownerId, promptId, runId)).toMatchObject({
+      status: "ACCEPTED",
+      resultVersion: 2,
+    });
+
+    expect(await restoreVersion(ownerId, promptId, 1)).toEqual({
+      version: 3,
+      restored: true,
+    });
+    expect(
+      await prisma.prompt.findUniqueOrThrow({ where: { id: promptId } }),
+    ).toMatchObject({ body: "Say hi." });
+  });
+
+  it("can't accept a suggestion twice, or once it's discarded", async () => {
+    const first = await promptWithSuggestion();
+    await acceptOptimization(ownerId, first.promptId, first.runId);
+    expect(
+      await acceptOptimization(ownerId, first.promptId, first.runId),
+    ).toEqual({ ok: false, error: "decided", status: "ACCEPTED" });
+    expect(await versionsOf(first.promptId)).toHaveLength(2);
+
+    const second = await promptWithSuggestion();
+    await discardOptimization(ownerId, second.promptId, second.runId);
+    expect(
+      await acceptOptimization(ownerId, second.promptId, second.runId),
+    ).toEqual({ ok: false, error: "decided", status: "DISCARDED" });
+    expect(await versionsOf(second.promptId)).toHaveLength(1);
+  });
+
+  it("only accepts the owner's suggestions, under their prompt, not in the trash", async () => {
+    const { promptId: suggestionPromptId, runId } =
+      await promptWithSuggestion();
+    const notFound = { ok: false, error: "not_found" };
+
+    expect(
+      await acceptOptimization(otherId, suggestionPromptId, runId),
+    ).toEqual(notFound);
+    expect(await acceptOptimization(ownerId, promptId, runId)).toEqual(
+      notFound,
+    );
+    await deletePrompt(ownerId, suggestionPromptId);
+    expect(
+      await acceptOptimization(ownerId, suggestionPromptId, runId),
+    ).toEqual(notFound);
+    expect(await runOf(runId)).toMatchObject({ status: "PENDING" });
+  });
+
+  it("counts as accepted, without a new version, when the prompt already has that text", async () => {
+    const { promptId, runId } = await promptWithSuggestion("Say hi.");
+
+    expect(await acceptOptimization(ownerId, promptId, runId)).toEqual({
+      ok: true,
+      data: { version: 1, changed: false },
+    });
+    expect(await versionsOf(promptId)).toHaveLength(1);
+    expect(await runOf(runId)).toMatchObject({
+      status: "ACCEPTED",
+      resultVersionId: null,
+    });
+  });
+
+  it("shortens a long summary to fit in the version's note", async () => {
+    const { promptId, runId } = await promptWithSuggestion(
+      "Say hello.",
+      "Warmer. ".repeat(60),
+    );
+
+    await acceptOptimization(ownerId, promptId, runId);
+
+    const note = (await versionsOf(promptId))[1]!.note!;
+    expect(note).toHaveLength(300);
+    expect(note.endsWith("…")).toBe(true);
+  });
+});
+
+describe("discardOptimization", () => {
+  it("marks the suggestion discarded and leaves the prompt as it was", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    const before = await prisma.prompt.findUniqueOrThrow({
+      where: { id: promptId },
+    });
+
+    expect(await discardOptimization(ownerId, promptId, runId)).toEqual({
+      ok: true,
+    });
+
+    expect(await runOf(runId)).toMatchObject({
+      status: "DISCARDED",
+      resultVersionId: null,
+    });
+    expect(
+      await prisma.prompt.findUniqueOrThrow({ where: { id: promptId } }),
+    ).toEqual(before);
+    expect(await versionsOf(promptId)).toHaveLength(1);
+  });
+
+  it("can't discard a suggestion that's already decided", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    await acceptOptimization(ownerId, promptId, runId);
+
+    expect(await discardOptimization(ownerId, promptId, runId)).toEqual({
+      ok: false,
+      error: "decided",
+      status: "ACCEPTED",
+    });
+  });
+
+  it("only discards the owner's suggestions", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+
+    expect(await discardOptimization(otherId, promptId, runId)).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+    expect(await runOf(runId)).toMatchObject({ status: "PENDING" });
+  });
+});
+
+describe("trying again", () => {
+  it("discards the suggestion it replaces once the new one is saved", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    const { claude } = fakeClaude(answer("Say hello."));
+
+    const newRunId = runIdOf(
+      await optimizePromptVersion(
+        ownerId,
+        promptId,
+        { goal: "shorter", replaces: runId },
+        claude,
+      ),
+    );
+
+    expect(await runOf(runId)).toMatchObject({ status: "DISCARDED" });
+    expect(await runOf(newRunId)).toMatchObject({
+      status: "PENDING",
+      goal: "shorter",
+    });
+  });
+
+  it("keeps the old suggestion if the new try fails", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    const { claude } = fakeClaude(message({ stop_reason: "refusal" }));
+
+    await optimizePromptVersion(ownerId, promptId, { replaces: runId }, claude);
+
+    expect(await runOf(runId)).toMatchObject({ status: "PENDING" });
+  });
+
+  it("leaves a suggestion that's already decided as it was", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    await acceptOptimization(ownerId, promptId, runId);
+    const { claude } = fakeClaude(answer("Say hello there."));
+
+    await optimizePromptVersion(ownerId, promptId, { replaces: runId }, claude);
+
+    expect(await runOf(runId)).toMatchObject({ status: "ACCEPTED" });
+  });
+});
+
+describe("saving a suggestion from the editor", () => {
+  it("accepts it, as a version marked as optimized", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+
+    await updatePrompt(ownerId, promptId, {
+      body: "Say hello, warmly and briefly.",
+      note: "Made it warmer.",
+      optimizationId: runId,
+    });
+
+    const versions = await versionsOf(promptId);
+    expect(versions[1]).toMatchObject({
+      body: "Say hello, warmly and briefly.",
+      source: "OPTIMIZED",
+      note: "Made it warmer.",
+    });
+    expect(await runOf(runId)).toMatchObject({
+      status: "ACCEPTED",
+      resultVersionId: versions[1]!.id,
+    });
+  });
+
+  it("is an ordinary edit once the suggestion is decided", async () => {
+    const { promptId, runId } = await promptWithSuggestion();
+    await discardOptimization(ownerId, promptId, runId);
+
+    await updatePrompt(ownerId, promptId, {
+      body: "Say hello.",
+      optimizationId: runId,
+    });
+
+    expect((await versionsOf(promptId))[1]).toMatchObject({
+      source: "MANUAL",
+    });
+    expect(await runOf(runId)).toMatchObject({
+      status: "DISCARDED",
+      resultVersionId: null,
+    });
+  });
+
+  it("doesn't accept a suggestion for another prompt", async () => {
+    const other = await promptWithSuggestion();
+    const { promptId } = await promptWithSuggestion();
+
+    await updatePrompt(ownerId, promptId, {
+      body: "Say hello.",
+      optimizationId: other.runId,
+    });
+
+    expect((await versionsOf(promptId))[1]).toMatchObject({
+      source: "MANUAL",
+    });
+    expect(await runOf(other.runId)).toMatchObject({ status: "PENDING" });
   });
 });
