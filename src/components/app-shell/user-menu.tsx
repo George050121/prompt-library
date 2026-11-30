@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Settings } from "lucide-react";
+import { Keyboard, LogOut, Settings } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -14,8 +14,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuLinkItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useShortcuts } from "@/components/shortcuts/shortcuts-provider";
 import { authClient } from "@/lib/auth-client";
 import type { CurrentUser } from "@/lib/session";
 
@@ -31,6 +33,7 @@ function initials(user: CurrentUser) {
 
 export function UserMenu({ user }: { user: CurrentUser }) {
   const [signingOut, setSigningOut] = useState(false);
+  const { openShortcuts } = useShortcuts();
 
   async function signOut() {
     setSigningOut(true);
@@ -76,6 +79,11 @@ export function UserMenu({ user }: { user: CurrentUser }) {
           <Settings />
           Settings
         </DropdownMenuLinkItem>
+        <DropdownMenuItem onClick={openShortcuts}>
+          <Keyboard />
+          Keyboard shortcuts
+          <DropdownMenuShortcut>?</DropdownMenuShortcut>
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={signOut} disabled={signingOut}>
           <LogOut />
           {signingOut ? "Signing out…" : "Sign out"}

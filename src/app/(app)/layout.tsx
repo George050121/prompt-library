@@ -11,6 +11,7 @@ import {
   SidebarFolders,
   SidebarFoldersSkeleton,
 } from "@/components/folders/sidebar-folders";
+import { ShortcutsProvider } from "@/components/shortcuts/shortcuts-provider";
 import {
   SidebarTags,
   SidebarTagsSkeleton,
@@ -30,27 +31,30 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
     // and drop covers the whole shell.
     <LibraryDnd>
       <SidebarProvider>
-        <AppSidebar
-          folders={
-            <Suspense fallback={<SidebarFoldersSkeleton />}>
-              <SidebarFolders />
-            </Suspense>
-          }
-          categories={
-            <Suspense fallback={<SidebarCategoriesSkeleton />}>
-              <SidebarCategories />
-            </Suspense>
-          }
-          tags={
-            <Suspense fallback={<SidebarTagsSkeleton />}>
-              <SidebarTags />
-            </Suspense>
-          }
-        />
-        <SidebarInset>
-          <TopBar />
-          <div className="flex flex-1 flex-col">{children}</div>
-        </SidebarInset>
+        {/* Keyboard shortcuts and the command palette, on every page. */}
+        <ShortcutsProvider>
+          <AppSidebar
+            folders={
+              <Suspense fallback={<SidebarFoldersSkeleton />}>
+                <SidebarFolders />
+              </Suspense>
+            }
+            categories={
+              <Suspense fallback={<SidebarCategoriesSkeleton />}>
+                <SidebarCategories />
+              </Suspense>
+            }
+            tags={
+              <Suspense fallback={<SidebarTagsSkeleton />}>
+                <SidebarTags />
+              </Suspense>
+            }
+          />
+          <SidebarInset>
+            <TopBar />
+            <div className="flex flex-1 flex-col">{children}</div>
+          </SidebarInset>
+        </ShortcutsProvider>
       </SidebarProvider>
     </LibraryDnd>
   );

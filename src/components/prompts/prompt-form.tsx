@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { pluralize } from "@/lib/format";
+import { setLeaveGuard } from "@/lib/leave-guard";
 import { optimizationHref } from "@/lib/optimizations/paths";
 import { versionNote } from "@/lib/optimizations/schemas";
 import { createPromptAction, updatePromptAction } from "@/lib/prompts/actions";
@@ -278,9 +279,16 @@ export function PromptForm({
     window.addEventListener("beforeunload", onBeforeUnload);
     // Capture on window runs before Next.js's link handling.
     window.addEventListener("click", onClick, true);
+    // Keyboard shortcuts and the command palette ask the same question.
+    const releaseGuard = setLeaveGuard(() => {
+      if (!window.confirm(LEAVE_MESSAGE)) return false;
+      resetOnHide.current = true;
+      return true;
+    });
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("click", onClick, true);
+      releaseGuard();
     };
   }, [unsaved]);
 

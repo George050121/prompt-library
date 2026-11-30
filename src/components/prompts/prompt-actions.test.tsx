@@ -69,6 +69,23 @@ describe("PromptActions", () => {
     );
   });
 
+  it("opens the editor with E, and fills in and copies with C", async () => {
+    const user = userEvent.setup();
+    render(<PromptActions prompt={prompt} folders={folders} />);
+
+    await user.keyboard("e");
+    expect(push).toHaveBeenCalledWith("/prompts/p1/edit");
+
+    // The prompt has a variable, so C opens the form to fill it in.
+    await user.keyboard("c");
+    expect(
+      await screen.findByRole("dialog", { name: "Fill in and copy" }),
+    ).toBeInTheDocument();
+    // In the form, letters are typed, not shortcuts.
+    await user.keyboard("e");
+    expect(push).toHaveBeenCalledOnce();
+  });
+
   it("links to the version history", async () => {
     const { menu } = await openMenu();
 

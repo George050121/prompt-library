@@ -44,4 +44,8 @@ if (typeof window !== "undefined") {
   Element.prototype.setPointerCapture ??= () => {};
   Element.prototype.releasePointerCapture ??= () => {};
   Element.prototype.hasPointerCapture ??= () => false;
+
+  // jsdom doesn't lay anything out, so it has no scrollIntoView. The command
+  // palette scrolls its highlighted result into view.
+  Element.prototype.scrollIntoView ??= () => {};
 }
