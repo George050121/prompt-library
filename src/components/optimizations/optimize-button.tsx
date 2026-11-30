@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { canRetry } from "@/lib/ai/errors";
 import { optimizePromptAction } from "@/lib/optimizations/actions";
 import { optimizationHref } from "@/lib/optimizations/paths";
 import {
@@ -55,7 +56,8 @@ function choiceFor(goal: string | null | undefined): [Choice, string] {
 const SLOW_AFTER_SECONDS = 45;
 
 type Phase =
-  | { name: "choosing"; error?: string }
+  /** `retry` when trying the same thing again could work. */
+  | { name: "choosing"; error?: string; retry?: boolean }
   | { name: "working"; startedAt: number }
   | { name: "opening" };
 
@@ -176,6 +178,11 @@ export function OptimizeButton({
           : result.error === "not_found"
             ? "This prompt no longer exists. It may have been deleted."
             : result.message,
+      retry:
+        !result ||
+        (result.error !== "invalid" &&
+          result.error !== "not_found" &&
+          canRetry(result.error)),
     });
   }
 
@@ -325,7 +332,7 @@ export function OptimizeButton({
                 {tooLong ? null : (
                   <Button type="submit" form={`${id}-form`}>
                     <Icon data-icon="inline-start" aria-hidden />
-                    {replaces || (phase.name === "choosing" && phase.error)
+                    {replaces || (phase.name === "choosing" && phase.retry)
                       ? "Try again"
                       : "Optimize"}
                   </Button>

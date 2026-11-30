@@ -5,6 +5,7 @@ import {
   FlaskConical,
   LoaderCircle,
   Play,
+  RotateCw,
   Square,
 } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import {
   type TemplateVariable,
   type VariableValues,
 } from "@/lib/prompts/variables";
+import { canRetry } from "@/lib/ai/errors";
 import { readTestRunEvents } from "@/lib/test-runs/client";
 import type { TestRunSource } from "@/lib/test-runs/schemas";
 import { cn } from "@/lib/utils";
@@ -44,6 +46,8 @@ type Run = {
   usage?: { inputTokens: number; outputTokens: number };
   cutOff?: boolean;
   error?: string;
+  /** Whether trying this run again could work. */
+  retry?: boolean;
 };
 
 const idle: Run = { status: "idle", text: "" };
@@ -122,6 +126,16 @@ export function TestRunPanel({
     if (controller.current === abort) controller.current = null;
   }
 
+  /** Runs one target again, leaving the others as they are. */
+  function retry(index: number) {
+    const target = targets[index];
+    if (!target) return;
+    const abort = controller.current ?? new AbortController();
+    controller.current = abort;
+    update(index, () => ({ status: "waiting", text: "" }));
+    void runOne(target, index, abort.signal);
+  }
+
   async function runOne(
     target: TestRunTarget,
     index: number,
@@ -144,7 +158,13 @@ export function TestRunPanel({
           body && typeof body === "object" && "message" in body
             ? String(body.message)
             : "Couldn't run the prompt. Try again.";
-        update(index, (run) => ({ ...run, status: "failed", error: message }));
+        update(index, (run) => ({
+          ...run,
+          status: "failed",
+          error: message,
+          // Signed out, gone or not set up: trying again won't change that.
+          retry: response.status >= 500 && response.status !== 503,
+        }));
         return;
       }
       for await (const event of readTestRunEvents(response.body)) {
@@ -168,6 +188,7 @@ export function TestRunPanel({
             ...run,
             status: "failed",
             error: event.message,
+            retry: canRetry(event.error),
           }));
         }
       }
@@ -178,6 +199,7 @@ export function TestRunPanel({
               ...run,
               status: "failed",
               error: "The answer stopped unexpectedly. Try again.",
+              retry: true,
             }
           : run,
       );
@@ -190,6 +212,7 @@ export function TestRunPanel({
               status: "failed",
               error:
                 "Couldn't reach the server. Check your connection and try again.",
+              retry: true,
             },
       );
     }
@@ -276,6 +299,7 @@ export function TestRunPanel({
                   key={`${target.source}-${target.runId ?? ""}`}
                   label={target.label}
                   run={runs[index] ?? idle}
+                  onRetry={() => retry(index)}
                 />
               ))}
             </div>
@@ -295,8 +319,19 @@ const statusLabels: Record<Run["status"], string> = {
   failed: "Didn't finish",
 };
 
-/** One answer: its text as it arrives, how it ended, and the tokens used. */
-function Output({ label, run }: { label: string; run: Run }) {
+/**
+ * One answer: its text as it arrives, how it ended, and the tokens used. A
+ * run that failed in a way trying again could fix offers to.
+ */
+function Output({
+  label,
+  run,
+  onRetry,
+}: {
+  label: string;
+  run: Run;
+  onRetry: () => void;
+}) {
   const busy = run.status === "waiting" || run.status === "streaming";
   return (
     <section
@@ -326,9 +361,17 @@ function Output({ label, run }: { label: string; run: Run }) {
           ) : null)}
       </div>
       {run.status === "failed" && run.error ? (
-        <p role="alert" className="border-t px-3 py-2 text-sm text-destructive">
-          {run.error}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
+          <p role="alert" className="text-sm text-destructive">
+            {run.error}
+          </p>
+          {run.retry ? (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              <RotateCw data-icon="inline-start" aria-hidden />
+              Try again
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {run.cutOff ? (
         <p className="border-t px-3 py-2 text-sm text-muted-foreground">

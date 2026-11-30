@@ -44,6 +44,7 @@ model User {
   categories       Category[]
   tags             Tag[]
   optimizationRuns OptimizationRun[]
+  aiCalls          AiCall[]
 }
 
 // A signed-in browser. `token` is the value of the session cookie.
@@ -271,7 +272,33 @@ model OptimizationRun {
 
   // History per prompt, newest first.
   @@index([promptId, createdAt(sort: Desc)])
-  // Daily usage limits per user (PRO-35).
+  // A user's runs over time.
   @@index([ownerId, createdAt])
   @@index([inputVersionId])
+}
+
+// One request to Claude, for the daily limit and cost estimates. The AI
+// features record every call they make, failed and stopped ones included.
+model AiCall {
+  id               String   @id @default(cuid())
+  userId           String
+  // Which feature asked, such as "optimize@v1" or "test-run".
+  feature          String
+  // The model that answered, or the one asked if there was no answer.
+  model            String
+  // How it ended: "ok", "cut_off", "stopped", or why it failed, such as
+  // "refused" or "rate_limited".
+  outcome          String
+  // Tokens billed. Input is what wasn't read from the cache; output includes
+  // thinking. A stopped call's output is estimated from the text it sent.
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // The daily limit and monthly totals, per user.
+  @@index([userId, createdAt])
 }

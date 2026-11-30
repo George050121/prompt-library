@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { ClaudeErrorKind } from "@/lib/ai/errors";
 import { VARIABLE_NAME_MAX } from "@/lib/prompts/variables";
 
 // What a test run sends and gets back. Shared by the route and the Test run
@@ -53,4 +54,4 @@ export type TestRunEvent =
       cutOff: boolean;
     }
   | { type: "stopped" }
-  | { type: "error"; message: string };
+  | { type: "error"; error: ClaudeErrorKind; message: string };

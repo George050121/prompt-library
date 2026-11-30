@@ -7,6 +7,7 @@ import {
   MissingApiKeyError,
   readClaudeConfig,
 } from "./config";
+import { CLAUDE_ERROR_MESSAGES, type ClaudeErrorKind } from "./errors";
 
 // The one way the app calls Claude. Server-only: the API key never reaches the
 // browser, and importing this from a client component fails the build.
@@ -72,6 +73,34 @@ export type ClaudeRequest = {
    * a prefilled assistant turn.
    */
   messages: Anthropic.Beta.BetaMessageParam[];
+  /**
+   * Counts the request against the user's daily limit and records it. Every
+   * feature a user triggers sets one (see meterFor); scripts leave it out.
+   */
+  meter?: ClaudeMeter;
+};
+
+/** How a call to Claude ended, for the usage record. */
+export type ClaudeOutcome =
+  | "ok"
+  | "cut_off"
+  | "stopped"
+  | Exclude<ClaudeErrorKind, "not_set_up" | "limited">;
+
+/** A call that reached Claude, whatever came of it. */
+export type ClaudeCall = {
+  feature: string;
+  /** The model that answered, or the one asked if there was no answer. */
+  model: string;
+  outcome: ClaudeOutcome;
+  usage: ClaudeUsage;
+};
+
+/** Where calls are counted against a limit and recorded. */
+export type ClaudeMeter = {
+  /** Null if another call is allowed; if not, why, for the UI. */
+  check(): Promise<string | null>;
+  record(call: ClaudeCall): Promise<void>;
 };
 
 /** Tokens a request used, for cost tracking. */
@@ -100,21 +129,11 @@ export type ClaudeReply<T = string> = {
   usage: ClaudeUsage;
 };
 
-/** What the UI says when asking Claude didn't work. */
-export const CLAUDE_ERROR_MESSAGES = {
-  rate_limited:
-    "Claude is getting too many requests right now. Wait a minute and try again.",
-  unavailable: "Claude isn't available right now. Try again in a few minutes.",
-  refused: "Claude declined this request. Try rewording the prompt.",
-  too_long: "This prompt is too long for Claude. Shorten it and try again.",
-  cut_off:
-    "Claude's answer was too long and got cut off. Try again with a shorter prompt.",
-  failed: "Something went wrong while asking Claude. Try again later.",
-  not_set_up:
-    "The AI features aren't set up yet: the server needs an Anthropic API key.",
-} as const;
-
-export type ClaudeErrorKind = keyof typeof CLAUDE_ERROR_MESSAGES;
+export {
+  canRetry,
+  CLAUDE_ERROR_MESSAGES,
+  type ClaudeErrorKind,
+} from "./errors";
 
 export type ClaudeFailure = {
   ok: false;
@@ -189,6 +208,8 @@ async function send(
 ): Promise<{ ok: true; message: BetaMessage } | ClaudeFailure> {
   const setUp = claude ?? claudeIfSetUp(request.feature);
   if (!setUp) return failure("not_set_up");
+  const limited = await request.meter?.check();
+  if (limited) return { ok: false, error: "limited", message: limited };
   const { client, model } = setUp;
   let message: BetaMessage;
   try {
@@ -223,38 +244,80 @@ async function send(
     const kind = errorKind(error);
     if (!kind) throw error;
     logError(request.feature, model, kind, error);
+    await record(request, { model, outcome: kind, usage: NO_USAGE });
     return failure(kind);
   }
 
   logUsage(request.feature, message);
   // Check why Claude stopped before reading what it wrote.
+  const outcome = stopOutcome(request.feature, message);
+  await record(request, {
+    model: message.model,
+    outcome,
+    usage: usageOf(message),
+  });
+  return outcome === "ok" ? { ok: true, message } : failure(outcome);
+}
+
+/**
+ * Why Claude stopped, as an outcome. A refusal means every model in the
+ * fallback chain declined; its category is only informational.
+ */
+function stopOutcome(
+  feature: string,
+  message: AnyMessage,
+): Exclude<ClaudeOutcome, "stopped"> {
   switch (message.stop_reason) {
     case "end_turn":
     case "stop_sequence":
-      return { ok: true, message };
+      return "ok";
     case "refusal":
-      // Every model in the fallback chain declined. The category is only
-      // informational, and can be missing.
       console.warn(
-        `[claude] ${request.feature}: refused (${message.stop_details?.category ?? "no category"})`,
+        `[claude] ${feature}: refused (${message.stop_details?.category ?? "no category"})`,
       );
-      return failure("refused");
+      return "refused";
     case "max_tokens":
-      return failure("cut_off");
+      return "cut_off";
     case "model_context_window_exceeded":
-      return failure("too_long");
+      return "too_long";
     default:
       // Tool use and pauses: no feature asks for tools yet.
       console.error(
-        `[claude] ${request.feature}: unexpected stop reason ${message.stop_reason}`,
+        `[claude] ${feature}: unexpected stop reason ${message.stop_reason}`,
       );
-      return failure("failed");
+      return "failed";
+  }
+}
+
+const NO_USAGE: ClaudeUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheWriteTokens: 0,
+  cacheReadTokens: 0,
+};
+
+/**
+ * Records a call through the request's meter, if it has one. A record that
+ * can't be saved is logged, not thrown: the answer still stands.
+ */
+async function record(
+  request: Pick<ClaudeRequest, "feature" | "meter">,
+  call: Omit<ClaudeCall, "feature">,
+) {
+  if (!request.meter) return;
+  try {
+    await request.meter.record({ feature: request.feature, ...call });
+  } catch (error) {
+    console.error(
+      `[claude] ${request.feature}: couldn't record the call`,
+      error instanceof Error ? error.message : error,
+    );
   }
 }
 
 export type ClaudeStreamRequest = Pick<
   ClaudeRequest,
-  "feature" | "effort" | "maxTokens"
+  "feature" | "effort" | "maxTokens" | "meter"
 > & {
   /** The user's turn, sent as it is, with no system prompt. */
   prompt: string;
@@ -279,8 +342,9 @@ export type ClaudeStreamEvent =
 /**
  * Streams Claude's answer to a prompt: each piece of text as it arrives, then
  * one last event saying how it ended. A refusal or an error can come after
- * some text. Without an API key, the only event is a "not set up" error.
- * Errors that aren't the API's (bugs) are thrown.
+ * some text. Without an API key, or over the daily limit, the only event is
+ * an error. The call is recorded however it ends, even if the caller stops
+ * reading partway. Errors that aren't the API's (bugs) are thrown.
  *
  * This uses the plain streaming API, without the refusal fallback askClaude
  * has: a fallback model would start its answer over, after text from the
@@ -295,67 +359,99 @@ export async function* streamClaude(
     yield { type: "error", ...failure("not_set_up") };
     return;
   }
+  const limited = await request.meter?.check();
+  if (limited) {
+    yield { type: "error", ok: false, error: "limited", message: limited };
+    return;
+  }
+
   const { client, model } = setUp;
-  let message: Anthropic.Message;
+  let stream: ReturnType<typeof client.messages.stream> | undefined;
+  let written = 0;
+  // Until the call ends another way, it was stopped: by the signal, or by
+  // the caller no longer reading.
+  let ended: Omit<ClaudeCall, "feature"> | undefined;
   try {
-    const stream = client.messages.stream(
-      {
-        model,
-        max_tokens: request.maxTokens,
-        output_config: { effort: request.effort },
-        messages: [{ role: "user", content: request.prompt }],
-      },
-      { signal: request.signal },
-    );
-    for await (const event of stream) {
-      if (
-        event.type === "content_block_delta" &&
-        event.delta.type === "text_delta"
-      ) {
-        yield { type: "text", text: event.delta.text };
+    let message: Anthropic.Message | undefined;
+    try {
+      stream = client.messages.stream(
+        {
+          model,
+          max_tokens: request.maxTokens,
+          output_config: { effort: request.effort },
+          messages: [{ role: "user", content: request.prompt }],
+        },
+        { signal: request.signal },
+      );
+      for await (const event of stream) {
+        if (
+          event.type === "content_block_delta" &&
+          event.delta.type === "text_delta"
+        ) {
+          written += event.delta.text.length;
+          yield { type: "text", text: event.delta.text };
+        }
+      }
+      message = await stream.finalMessage();
+    } catch (error) {
+      if (!(error instanceof Anthropic.APIUserAbortError)) {
+        const kind = errorKind(error);
+        if (!kind) throw error;
+        logError(request.feature, model, kind, error);
+        ended = { model, outcome: kind, usage: partialUsage(stream, written) };
+        yield { type: "error", ...failure(kind) };
+        return;
       }
     }
-    message = await stream.finalMessage();
-  } catch (error) {
-    if (error instanceof Anthropic.APIUserAbortError) {
+
+    if (!message) {
       console.info(`[claude] ${request.feature}: stopped`);
       yield { type: "stopped" };
       return;
     }
-    const kind = errorKind(error);
-    if (!kind) throw error;
-    logError(request.feature, model, kind, error);
-    yield { type: "error", ...failure(kind) };
-    return;
-  }
-
-  logUsage(request.feature, message);
-  switch (message.stop_reason) {
-    case "end_turn":
-    case "stop_sequence":
-    case "max_tokens":
+    logUsage(request.feature, message);
+    const outcome = stopOutcome(request.feature, message);
+    const usage = usageOf(message);
+    ended = { model: message.model, outcome, usage };
+    if (outcome === "ok" || outcome === "cut_off") {
       yield {
         type: "done",
         model: message.model,
-        usage: usageOf(message),
-        cutOff: message.stop_reason === "max_tokens",
+        usage,
+        cutOff: outcome === "cut_off",
       };
-      return;
-    case "refusal":
-      console.warn(
-        `[claude] ${request.feature}: refused (${message.stop_details?.category ?? "no category"})`,
-      );
-      yield { type: "error", ...failure("refused") };
-      return;
-    case "model_context_window_exceeded":
-      yield { type: "error", ...failure("too_long") };
-      return;
-    default:
-      console.error(
-        `[claude] ${request.feature}: unexpected stop reason ${message.stop_reason}`,
-      );
-      yield { type: "error", ...failure("failed") };
+    } else {
+      yield { type: "error", ...failure(outcome) };
+    }
+  } finally {
+    await record(
+      request,
+      ended ?? {
+        model,
+        outcome: "stopped",
+        usage: partialUsage(stream, written),
+      },
+    );
   }
+}
+
+/**
+ * What a call that never finished used, as far as it got. The input counts
+ * come with the start of the answer. The output count only comes at the end,
+ * so it's estimated from the text sent, at about four characters a token;
+ * any thinking isn't counted.
+ */
+function partialUsage(
+  stream: { currentMessage?: Anthropic.Message | undefined } | undefined,
+  written: number,
+): ClaudeUsage {
+  const usage = stream?.currentMessage?.usage;
+  return {
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: Math.max(usage?.output_tokens ?? 0, Math.ceil(written / 4)),
+    cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0,
+    cacheReadTokens: usage?.cache_read_input_tokens ?? 0,
+  };
 }
 
 function replyOf<T>(message: BetaMessage, output: T): ClaudeReply<T> {
@@ -377,7 +473,9 @@ function claudeIfSetUp(feature: string): ClaudeClient | undefined {
  * Which way a request failed, or undefined for errors that aren't the API's.
  * From the most specific error class to the least.
  */
-function errorKind(error: unknown): ClaudeErrorKind | undefined {
+function errorKind(
+  error: unknown,
+): "rate_limited" | "unavailable" | "too_long" | "failed" | undefined {
   if (error instanceof Anthropic.RateLimitError) {
     // A spend limit stays until the account changes; waiting won't help.
     return error.errorCode?.endsWith("_spend_limit_reached")

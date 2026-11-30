@@ -31,4 +31,16 @@ describe("register", () => {
     await register();
     expect(warn).not.toHaveBeenCalled();
   });
+
+  it("warns when the daily limit isn't a whole number", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+    vi.stubEnv("AI_DAILY_LIMIT", "lots");
+
+    await register();
+    expect(warn).toHaveBeenCalledWith(
+      'AI_DAILY_LIMIT should be a whole number, such as 50, but it\'s "lots". Using 50.',
+    );
+  });
 });

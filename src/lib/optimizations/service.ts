@@ -11,6 +11,7 @@ import type {
   ClaudeReply,
   ClaudeUsage,
 } from "@/lib/ai/claude";
+import { meterFor } from "@/lib/ai/usage";
 import {
   optimizePrompt,
   type OptimizerResult,
@@ -161,14 +162,19 @@ export async function optimizePromptVersion(
   const lost = (reply: ClaudeReply<OptimizerResult>) =>
     placeholderChanges(version.body, reply.output.optimizedPrompt).missing;
 
-  const first = await optimizePrompt(input, claude);
+  const meter = meterFor(ownerId);
+  const first = await optimizePrompt(input, claude, meter);
   if (!first.ok) return first;
   let { reply } = first;
   let usage = reply.usage;
   const missing = lost(reply);
 
   if (missing.length > 0) {
-    const second = await optimizePrompt({ ...input, keep: missing }, claude);
+    const second = await optimizePrompt(
+      { ...input, keep: missing },
+      claude,
+      meter,
+    );
     // If the second try fails, the first answer still stands, with a warning.
     if (second.ok) {
       usage = addUsage(usage, second.reply.usage);

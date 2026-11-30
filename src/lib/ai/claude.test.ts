@@ -9,6 +9,7 @@ import {
   isClaudeSetUp,
   CLAUDE_ERROR_MESSAGES,
   type ClaudeClient,
+  type ClaudeMeter,
   type ClaudeRequest,
   type ClaudeStreamEvent,
   streamClaude,
@@ -18,6 +19,7 @@ import {
   hasClaudeApiKey,
   MissingApiKeyError,
   readClaudeConfig,
+  readDailyLimit,
 } from "./config";
 
 // `server-only` throws outside Next.js.
@@ -537,6 +539,142 @@ describe("streamClaude", () => {
     await expect(collect(streamClaude(streamRequest, claude))).rejects.toThrow(
       "a bug",
     );
+  });
+});
+
+/** A meter that allows calls unless told otherwise, and keeps the records. */
+function fakeMeter(limited: string | null = null) {
+  const check = vi.fn<ClaudeMeter["check"]>(() => Promise.resolve(limited));
+  const record = vi.fn<ClaudeMeter["record"]>(() => Promise.resolve());
+  return { meter: { check, record } satisfies ClaudeMeter, check, record };
+}
+
+describe("the meter", () => {
+  it("records an answered call with what it used", async () => {
+    const { claude } = fakeClaude(reply());
+    const { meter, record } = fakeMeter();
+
+    await askClaude({ ...request, meter }, claude);
+
+    expect(record).toHaveBeenCalledWith({
+      feature: "optimize",
+      model: "claude-opus-5-5",
+      outcome: "ok",
+      usage: {
+        inputTokens: 120,
+        outputTokens: 45,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 80,
+      },
+    });
+  });
+
+  it("records a failed call, with no tokens", async () => {
+    const { claude } = fakeClaude(
+      apiError(529, "overloaded_error", "Overloaded."),
+    );
+    const { meter, record } = fakeMeter();
+
+    await askClaude({ ...request, meter }, claude);
+
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "unavailable",
+        usage: {
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 0,
+        },
+      }),
+    );
+  });
+
+  it("doesn't call Claude over the limit", async () => {
+    const { claude, stream } = fakeClaude(reply());
+    const { meter, record } = fakeMeter("Over the limit.");
+
+    expect(await askClaude({ ...request, meter }, claude)).toEqual({
+      ok: false,
+      error: "limited",
+      message: "Over the limit.",
+    });
+    expect(stream).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answer when the record can't be saved", async () => {
+    const { claude } = fakeClaude(reply());
+    const { meter, record } = fakeMeter();
+    record.mockRejectedValue(new Error("database down"));
+
+    expect(await askClaude({ ...request, meter }, claude)).toMatchObject({
+      ok: true,
+    });
+    expect(error).toHaveBeenCalledWith(
+      "[claude] optimize: couldn't record the call",
+      "database down",
+    );
+  });
+
+  it("records a streamed answer, and one stopped partway", async () => {
+    const finishedRun = fakeStream(["Hi"], finished());
+    const first = fakeMeter();
+    await collect(
+      streamClaude(
+        { ...streamRequest, meter: first.meter },
+        finishedRun.claude,
+      ),
+    );
+    expect(first.record).toHaveBeenCalledWith(
+      expect.objectContaining({ feature: "test-run", outcome: "ok" }),
+    );
+
+    const stoppedRun = fakeStream(
+      ["Hello there, friend"],
+      new Anthropic.APIUserAbortError(),
+    );
+    const second = fakeMeter();
+    await collect(
+      streamClaude(
+        { ...streamRequest, meter: second.meter },
+        stoppedRun.claude,
+      ),
+    );
+    // No final count came, so the output is estimated from the text.
+    expect(second.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "stopped",
+        usage: expect.objectContaining({ outputTokens: 5 }),
+      }),
+    );
+  });
+
+  it("doesn't stream over the limit", async () => {
+    const { claude, stream } = fakeStream(["Hi"], finished());
+    const { meter } = fakeMeter("Over the limit.");
+
+    expect(
+      await collect(streamClaude({ ...streamRequest, meter }, claude)),
+    ).toEqual([
+      {
+        type: "error",
+        ok: false,
+        error: "limited",
+        message: "Over the limit.",
+      },
+    ]);
+    expect(stream).not.toHaveBeenCalled();
+  });
+});
+
+describe("readDailyLimit", () => {
+  it("reads a whole number, and is 50 otherwise", () => {
+    expect(readDailyLimit({ AI_DAILY_LIMIT: " 20 " })).toBe(20);
+    expect(readDailyLimit({ AI_DAILY_LIMIT: "0" })).toBe(0);
+    for (const value of [undefined, "", "-1", "2.5", "lots"]) {
+      expect(readDailyLimit({ AI_DAILY_LIMIT: value })).toBe(50);
+    }
   });
 });
 

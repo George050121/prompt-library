@@ -1,6 +1,7 @@
 "use client";
 
 import { LogOut, Settings } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,6 +12,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -70,11 +72,10 @@ export function UserMenu({ user }: { user: CurrentUser }) {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        {/* There's no settings page yet. */}
-        <DropdownMenuItem disabled>
+        <DropdownMenuLinkItem closeOnClick render={<Link href="/settings" />}>
           <Settings />
           Settings
-        </DropdownMenuItem>
+        </DropdownMenuLinkItem>
         <DropdownMenuItem onClick={signOut} disabled={signingOut}>
           <LogOut />
           {signingOut ? "Signing out…" : "Sign out"}
