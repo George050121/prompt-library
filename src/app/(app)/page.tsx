@@ -1,4 +1,4 @@
-import { FunnelX, Library, Plus, SearchX } from "lucide-react";
+import { FunnelX, Library, Plus, SearchX, Upload } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -130,10 +130,16 @@ async function AllPrompts({
             title="Your library is empty"
             description="Save the prompts you use again and again, and they'll show up here."
           >
-            <Link href="/prompts/new" className={buttonVariants()}>
-              <Plus data-icon="inline-start" aria-hidden />
-              Create your first prompt
-            </Link>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link href="/prompts/new" className={buttonVariants()}>
+                <Plus data-icon="inline-start" aria-hidden />
+                Create your first prompt
+              </Link>
+              <Link href="/import" className={outline}>
+                <Upload data-icon="inline-start" aria-hidden />
+                Import prompts
+              </Link>
+            </div>
           </EmptyState>
         )
       }

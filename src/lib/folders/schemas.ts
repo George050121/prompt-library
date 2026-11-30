@@ -12,7 +12,7 @@ export const FOLDER_LIMITS = {
 const id = z.string().trim().min(1);
 
 // Runs of spaces, tabs and line breaks become one space.
-const folderName = z
+export const folderNameSchema = z
   .string()
   .transform((value) => value.replace(/\s+/g, " ").trim())
   .pipe(
@@ -26,12 +26,12 @@ const folderName = z
   );
 
 export const createFolderSchema = z.object({
-  name: folderName,
+  name: folderNameSchema,
   // The folder to create it in. Leave out, or null, for the top level.
   parentId: id.nullable().optional(),
 });
 
-export const renameFolderSchema = z.object({ name: folderName });
+export const renameFolderSchema = z.object({ name: folderNameSchema });
 
 export const moveFolderSchema = z.object({
   // The new parent folder, or null for the top level.

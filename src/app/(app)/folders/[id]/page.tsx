@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
 import { SubfolderList } from "@/components/folders/subfolder-list";
+import { ExportMenu } from "@/components/import-export/export-menu";
 import { SubfoldersToggle } from "@/components/prompts/library-controls";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
@@ -68,13 +69,16 @@ async function FolderContents({
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
             {folder.name}
           </h1>
-          <Link
-            href={`/prompts/new?folder=${encodeURIComponent(folder.id)}`}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            <Plus data-icon="inline-start" aria-hidden />
-            New prompt in this folder
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <ExportMenu folderId={folder.id} />
+            <Link
+              href={`/prompts/new?folder=${encodeURIComponent(folder.id)}`}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <Plus data-icon="inline-start" aria-hidden />
+              New prompt in this folder
+            </Link>
+          </div>
         </div>
       </div>
 
