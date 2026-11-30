@@ -10,6 +10,8 @@ import {
   CLAUDE_ERROR_MESSAGES,
   type ClaudeClient,
   type ClaudeRequest,
+  type ClaudeStreamEvent,
+  streamClaude,
 } from "./claude";
 import {
   DEFAULT_CLAUDE_MODEL,
@@ -346,6 +348,195 @@ describe("askClaude", () => {
   it("throws errors that aren't the API's", async () => {
     const { claude } = fakeClaude(new TypeError("a bug"));
     await expect(askClaude(request, claude)).rejects.toThrow("a bug");
+  });
+});
+
+type StreamOptions = { signal?: AbortSignal };
+
+/**
+ * A stand-in for the SDK's plain streaming: these pieces of text as they're
+ * written, then this ending.
+ */
+function fakeStream(pieces: string[], ending: Anthropic.Message | Error) {
+  const stream = vi.fn<
+    (params: Anthropic.MessageStreamParams, options?: StreamOptions) => object
+  >(() => ({
+    async *[Symbol.asyncIterator]() {
+      for (const text of pieces) {
+        yield {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text },
+        };
+      }
+      // Thinking isn't part of the answer.
+      yield {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "thinking_delta", thinking: "Let me see." },
+      };
+      if (ending instanceof Error) throw ending;
+    },
+    finalMessage: () =>
+      ending instanceof Error
+        ? Promise.reject(ending)
+        : Promise.resolve(ending),
+  }));
+  const claude = {
+    client: { messages: { stream } } as unknown as Anthropic,
+    model: "claude-opus-5-5",
+  } satisfies ClaudeClient;
+  return { claude, stream };
+}
+
+/** A finished message from the plain API. */
+function finished(
+  overrides: Partial<Anthropic.Message> = {},
+): Anthropic.Message {
+  return {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: [],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    stop_details: null,
+    usage: {
+      input_tokens: 30,
+      output_tokens: 200,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    },
+    ...overrides,
+  } as Anthropic.Message;
+}
+
+async function collect(events: AsyncIterable<ClaudeStreamEvent>) {
+  const all: ClaudeStreamEvent[] = [];
+  for await (const event of events) all.push(event);
+  return all;
+}
+
+const streamRequest = {
+  feature: "test-run",
+  effort: "low",
+  maxTokens: 64_000,
+  prompt: "Say hi to {{name}}.",
+} as const;
+
+describe("streamClaude", () => {
+  it("streams the answer as it's written, then what it used", async () => {
+    const { claude, stream } = fakeStream(["Hello", " there"], finished());
+    const signal = new AbortController().signal;
+
+    expect(
+      await collect(streamClaude({ ...streamRequest, signal }, claude)),
+    ).toEqual([
+      { type: "text", text: "Hello" },
+      { type: "text", text: " there" },
+      {
+        type: "done",
+        model: "claude-opus-5-5",
+        usage: {
+          inputTokens: 30,
+          outputTokens: 200,
+          cacheWriteTokens: 0,
+          cacheReadTokens: 0,
+        },
+        cutOff: false,
+      },
+    ]);
+
+    const [params, options] = stream.mock.calls[0]!;
+    // The prompt alone, with no system prompt of ours.
+    expect(params).toEqual({
+      model: "claude-opus-5-5",
+      max_tokens: 64_000,
+      output_config: { effort: "low" },
+      messages: [{ role: "user", content: "Say hi to {{name}}." }],
+    });
+    expect(options).toEqual({ signal });
+    expect(loggedUsage()).toMatchObject({
+      feature: "test-run",
+      stopReason: "end_turn",
+      outputTokens: 200,
+    });
+  });
+
+  it("says when the answer was cut off", async () => {
+    const { claude } = fakeStream(
+      ["A long"],
+      finished({ stop_reason: "max_tokens" }),
+    );
+
+    expect((await collect(streamClaude(streamRequest, claude))).at(-1)).toEqual(
+      expect.objectContaining({ type: "done", cutOff: true }),
+    );
+  });
+
+  it("says Claude declined, after any text it wrote", async () => {
+    const { claude } = fakeStream(
+      ["Sure"],
+      finished({ stop_reason: "refusal" }),
+    );
+
+    expect(await collect(streamClaude(streamRequest, claude))).toEqual([
+      { type: "text", text: "Sure" },
+      {
+        type: "error",
+        ok: false,
+        error: "refused",
+        message: CLAUDE_ERROR_MESSAGES.refused,
+      },
+    ]);
+  });
+
+  it("stops quietly when the signal aborts", async () => {
+    const { claude } = fakeStream(["Hel"], new Anthropic.APIUserAbortError());
+
+    expect(await collect(streamClaude(streamRequest, claude))).toEqual([
+      { type: "text", text: "Hel" },
+      { type: "stopped" },
+    ]);
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("says to wait when Claude is rate limited", async () => {
+    const { claude } = fakeStream(
+      [],
+      apiError(429, "rate_limit_error", "Too many requests."),
+    );
+
+    expect(await collect(streamClaude(streamRequest, claude))).toEqual([
+      {
+        type: "error",
+        ok: false,
+        error: "rate_limited",
+        message: CLAUDE_ERROR_MESSAGES.rate_limited,
+      },
+    ]);
+  });
+
+  it("says the AI features aren't set up without an API key", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+
+    expect(await collect(streamClaude(streamRequest))).toEqual([
+      {
+        type: "error",
+        ok: false,
+        error: "not_set_up",
+        message: CLAUDE_ERROR_MESSAGES.not_set_up,
+      },
+    ]);
+  });
+
+  it("throws errors that aren't the API's", async () => {
+    const { claude } = fakeStream([], new TypeError("a bug"));
+    await expect(collect(streamClaude(streamRequest, claude))).rejects.toThrow(
+      "a bug",
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import { Suspense } from "react";
 import { ReviewActions } from "@/components/optimizations/review-actions";
 import { DiffViewToggle } from "@/components/prompts/diff-view-toggle";
 import { DiffLines, DiffStats } from "@/components/prompts/version-diff";
+import { TestRunPanel } from "@/components/test-runs/test-run-panel";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -63,6 +64,7 @@ async function Review({
   const outdated =
     run.status === "PENDING" && run.prompt.currentVersion !== run.inputVersion;
   const now = new Date();
+  const aiReady = isClaudeSetUp();
 
   return (
     <>
@@ -85,7 +87,7 @@ async function Review({
               runId={runId}
               goal={run.goal}
               bodyLength={run.prompt.bodyLength}
-              aiReady={isClaudeSetUp()}
+              aiReady={aiReady}
             />
           ) : run.resultVersion !== null ? (
             <Link
@@ -186,15 +188,36 @@ async function Review({
           <h2 id="diff-heading" className="text-lg font-semibold">
             Original and optimized
           </h2>
-          {unchanged ? null : (
-            <DiffViewToggle
-              view={view}
-              hrefs={{
-                inline: optimizationHref(id, runId, "inline"),
-                split: optimizationHref(id, runId, "split"),
-              }}
+          <div className="flex flex-wrap items-center gap-2">
+            {unchanged ? null : (
+              <DiffViewToggle
+                view={view}
+                hrefs={{
+                  inline: optimizationHref(id, runId, "inline"),
+                  split: optimizationHref(id, runId, "split"),
+                }}
+              />
+            )}
+            <TestRunPanel
+              promptId={id}
+              title={run.prompt.title}
+              targets={[
+                {
+                  label: `Original (version ${run.inputVersion})`,
+                  source: "original",
+                  runId,
+                  body: run.original.body,
+                },
+                {
+                  label: "Optimized",
+                  source: "optimized",
+                  runId,
+                  body: run.optimizedPrompt,
+                },
+              ]}
+              ready={aiReady}
             />
-          )}
+          </div>
         </div>
         <div className="overflow-hidden rounded-xl border">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b bg-muted/40 px-4 py-2 text-sm">

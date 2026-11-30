@@ -11,12 +11,13 @@ import {
 // The one way the app calls Claude. Server-only: the API key never reaches the
 // browser, and importing this from a client component fails the build.
 //
-// Every AI feature goes through askClaude (for text) or askClaudeFor (for an
-// answer in a JSON shape), which handle errors, refusals and the usage log in
-// one place and return either Claude's answer or a message the UI can show as
-// it is.
+// Every AI feature goes through askClaude (for text), askClaudeFor (for an
+// answer in a JSON shape) or streamClaude (for text shown as it's written),
+// which handle errors, refusals and the usage log in one place and return
+// either Claude's answer or a message the UI can show as it is.
 
 type BetaMessage = Anthropic.Beta.BetaMessage;
+type AnyMessage = BetaMessage | Anthropic.Message;
 
 export type ClaudeClient = { client: Anthropic; model: string };
 
@@ -251,6 +252,112 @@ async function send(
   }
 }
 
+export type ClaudeStreamRequest = Pick<
+  ClaudeRequest,
+  "feature" | "effort" | "maxTokens"
+> & {
+  /** The user's turn, sent as it is, with no system prompt. */
+  prompt: string;
+  /** Aborting it stops Claude, and with it the billing for the rest. */
+  signal?: AbortSignal;
+};
+
+/** What streamClaude yields: text as it's written, then how it ended. */
+export type ClaudeStreamEvent =
+  | { type: "text"; text: string }
+  | {
+      type: "done";
+      model: string;
+      usage: ClaudeUsage;
+      /** True if the answer hit maxTokens and stopped partway. */
+      cutOff: boolean;
+    }
+  /** Stopped through the signal. */
+  | { type: "stopped" }
+  | ({ type: "error" } & ClaudeFailure);
+
+/**
+ * Streams Claude's answer to a prompt: each piece of text as it arrives, then
+ * one last event saying how it ended. A refusal or an error can come after
+ * some text. Without an API key, the only event is a "not set up" error.
+ * Errors that aren't the API's (bugs) are thrown.
+ *
+ * This uses the plain streaming API, without the refusal fallback askClaude
+ * has: a fallback model would start its answer over, after text from the
+ * model that declined is already on screen.
+ */
+export async function* streamClaude(
+  request: ClaudeStreamRequest,
+  claude?: ClaudeClient,
+): AsyncGenerator<ClaudeStreamEvent, void, undefined> {
+  const setUp = claude ?? claudeIfSetUp(request.feature);
+  if (!setUp) {
+    yield { type: "error", ...failure("not_set_up") };
+    return;
+  }
+  const { client, model } = setUp;
+  let message: Anthropic.Message;
+  try {
+    const stream = client.messages.stream(
+      {
+        model,
+        max_tokens: request.maxTokens,
+        output_config: { effort: request.effort },
+        messages: [{ role: "user", content: request.prompt }],
+      },
+      { signal: request.signal },
+    );
+    for await (const event of stream) {
+      if (
+        event.type === "content_block_delta" &&
+        event.delta.type === "text_delta"
+      ) {
+        yield { type: "text", text: event.delta.text };
+      }
+    }
+    message = await stream.finalMessage();
+  } catch (error) {
+    if (error instanceof Anthropic.APIUserAbortError) {
+      console.info(`[claude] ${request.feature}: stopped`);
+      yield { type: "stopped" };
+      return;
+    }
+    const kind = errorKind(error);
+    if (!kind) throw error;
+    logError(request.feature, model, kind, error);
+    yield { type: "error", ...failure(kind) };
+    return;
+  }
+
+  logUsage(request.feature, message);
+  switch (message.stop_reason) {
+    case "end_turn":
+    case "stop_sequence":
+    case "max_tokens":
+      yield {
+        type: "done",
+        model: message.model,
+        usage: usageOf(message),
+        cutOff: message.stop_reason === "max_tokens",
+      };
+      return;
+    case "refusal":
+      console.warn(
+        `[claude] ${request.feature}: refused (${message.stop_details?.category ?? "no category"})`,
+      );
+      yield { type: "error", ...failure("refused") };
+      return;
+    case "model_context_window_exceeded":
+      yield { type: "error", ...failure("too_long") };
+      return;
+    default:
+      console.error(
+        `[claude] ${request.feature}: unexpected stop reason ${message.stop_reason}`,
+      );
+      yield { type: "error", ...failure("failed") };
+  }
+}
+
 function replyOf<T>(message: BetaMessage, output: T): ClaudeReply<T> {
   return { output, model: message.model, usage: usageOf(message) };
 }
@@ -308,7 +415,7 @@ function answerText(message: BetaMessage): string {
     .join("");
 }
 
-function usageOf({ usage }: BetaMessage): ClaudeUsage {
+function usageOf({ usage }: AnyMessage): ClaudeUsage {
   return {
     inputTokens: usage.input_tokens,
     outputTokens: usage.output_tokens,
@@ -318,10 +425,12 @@ function usageOf({ usage }: BetaMessage): ClaudeUsage {
 }
 
 /** One line per answered request, for tracking what the AI features cost. */
-function logUsage(feature: string, message: BetaMessage) {
-  const fallback = (message.usage.iterations ?? []).some(
-    (entry) => entry.type === "fallback_message",
-  );
+function logUsage(feature: string, message: AnyMessage) {
+  const fallback =
+    "iterations" in message.usage &&
+    (message.usage.iterations ?? []).some(
+      (entry) => entry.type === "fallback_message",
+    );
   console.info(
     "[claude] usage",
     JSON.stringify({
