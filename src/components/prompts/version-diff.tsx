@@ -10,13 +10,14 @@ import { cn } from "@/lib/utils";
 
 const lineStyles = {
   same: "",
-  removed: "bg-red-50 text-red-950",
-  added: "bg-emerald-50 text-emerald-950",
+  removed: "bg-red-50 text-red-950 dark:bg-red-500/15 dark:text-red-100",
+  added:
+    "bg-emerald-50 text-emerald-950 dark:bg-emerald-500/15 dark:text-emerald-100",
 } as const;
 
 const wordStyles = {
-  removed: "rounded-sm bg-red-200/80",
-  added: "rounded-sm bg-emerald-200/80",
+  removed: "rounded-sm bg-red-200/80 dark:bg-red-500/35",
+  added: "rounded-sm bg-emerald-200/80 dark:bg-emerald-500/35",
 } as const;
 
 function Segments({
@@ -157,13 +158,13 @@ function InlineLegend({ columns }: { columns: DiffColumns }) {
   return (
     <p className="flex flex-wrap gap-x-4 px-4 pb-1 text-xs font-medium text-muted-foreground">
       <span>
-        <span aria-hidden className="text-red-700">
+        <span aria-hidden className="text-red-700 dark:text-red-400">
           −{" "}
         </span>
         {columns[0]}
       </span>
       <span>
-        <span aria-hidden className="text-emerald-700">
+        <span aria-hidden className="text-emerald-700 dark:text-emerald-400">
           +{" "}
         </span>
         {columns[1]}
@@ -179,8 +180,10 @@ export type DiffColumns = [before: string, after: string];
 export function DiffStats({ diff }: { diff: TextDiff }) {
   return (
     <span className="text-xs text-muted-foreground tabular-nums">
-      <span className="text-emerald-700">+{diff.added}</span>{" "}
-      <span className="text-red-700">−{diff.removed}</span>{" "}
+      <span className="text-emerald-700 dark:text-emerald-400">
+        +{diff.added}
+      </span>{" "}
+      <span className="text-red-700 dark:text-red-400">−{diff.removed}</span>{" "}
       {diff.added + diff.removed === 1 ? "line" : "lines"}
     </span>
   );

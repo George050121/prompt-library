@@ -21,7 +21,7 @@ export function TemplateText({
           <mark
             key={index}
             className={cn(
-              "rounded-sm bg-amber-100 text-amber-950",
+              "rounded-sm bg-amber-100 text-amber-950 dark:bg-amber-400/20 dark:text-amber-100",
               markClassName,
             )}
             title={
