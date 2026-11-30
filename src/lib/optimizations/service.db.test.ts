@@ -27,6 +27,7 @@ import {
   acceptOptimization,
   discardOptimization,
   getOptimization,
+  listOptimizations,
   type OptimizeOutcome,
   optimizePromptVersion,
 } from "./service";
@@ -703,5 +704,89 @@ describe("saving a suggestion from the editor", () => {
       source: "MANUAL",
     });
     expect(await runOf(other.runId)).toMatchObject({ status: "PENDING" });
+  });
+});
+
+describe("listOptimizations", () => {
+  it("lists a prompt's runs newest first, with what became of each", async () => {
+    const { promptId, runId: first } = await promptWithSuggestion(
+      "Say hello.",
+      "First try.",
+    );
+    await discardOptimization(ownerId, promptId, first);
+    const { claude } = fakeClaude(answer("Say hello, warmly.", "Second try."));
+    const second = runIdOf(
+      await optimizePromptVersion(
+        ownerId,
+        promptId,
+        { goal: "warmer" },
+        claude,
+      ),
+    );
+    await acceptOptimization(ownerId, promptId, second);
+    const { claude: again } = fakeClaude(answer("Hello!", "Third try."));
+    const third = runIdOf(
+      await optimizePromptVersion(ownerId, promptId, {}, again),
+    );
+
+    expect(await listOptimizations(ownerId, promptId)).toEqual({
+      prompt: { title: "Greeting" },
+      runs: [
+        {
+          id: third,
+          goal: null,
+          summary: "Third try.",
+          status: "PENDING",
+          model: "claude-opus-5-5",
+          inputVersion: 2,
+          resultVersion: null,
+          createdAt: expect.any(Date),
+        },
+        expect.objectContaining({
+          id: second,
+          goal: "warmer",
+          status: "ACCEPTED",
+          inputVersion: 1,
+          resultVersion: 2,
+        }),
+        expect.objectContaining({
+          id: first,
+          status: "DISCARDED",
+          resultVersion: null,
+        }),
+      ],
+      total: 3,
+    });
+  });
+
+  it("can list just the latest few, and still says how many there are", async () => {
+    const { promptId } = await promptWithSuggestion();
+    const { claude } = fakeClaude(answer("Say hello."), answer("Hello."));
+    await optimizePromptVersion(ownerId, promptId, {}, claude);
+    const latest = runIdOf(
+      await optimizePromptVersion(ownerId, promptId, {}, claude),
+    );
+
+    const history = await listOptimizations(ownerId, promptId, { limit: 1 });
+
+    expect(history?.runs.map((run) => run.id)).toEqual([latest]);
+    expect(history?.total).toBe(3);
+  });
+
+  it("lists nothing for a prompt with no runs", async () => {
+    const prompt = await createPrompt(ownerId, { title: "Quiet", body: "Hi." });
+    expect(await listOptimizations(ownerId, prompt.id)).toEqual({
+      prompt: { title: "Quiet" },
+      runs: [],
+      total: 0,
+    });
+  });
+
+  it("only lists the owner's prompts, not in the trash", async () => {
+    const { promptId } = await promptWithSuggestion();
+    expect(await listOptimizations(otherId, promptId)).toBeNull();
+
+    await deletePrompt(ownerId, promptId);
+    expect(await listOptimizations(ownerId, promptId)).toBeNull();
   });
 });

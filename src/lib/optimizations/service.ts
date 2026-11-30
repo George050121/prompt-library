@@ -70,6 +70,29 @@ export type OptimizeOutcome =
   | { ok: true; data: OptimizationDTO }
   | { ok: false; error: ClaudeErrorKind; message: string };
 
+/** A run in a prompt's optimization history. */
+export type OptimizationSummary = {
+  id: string;
+  goal: string | null;
+  summary: string;
+  status: OptimizationStatus;
+  /** The model that answered. */
+  model: string;
+  /** The version that was optimized. */
+  inputVersion: number;
+  /** The version accepting it created, if it was accepted with changes. */
+  resultVersion: number | null;
+  createdAt: Date;
+};
+
+export type OptimizationHistory = {
+  prompt: { title: string };
+  /** Newest first. */
+  runs: OptimizationSummary[];
+  /** How many runs the prompt has in all. */
+  total: number;
+};
+
 /** Why a run couldn't be accepted or discarded. */
 export type DecisionFailure =
   | { ok: false; error: "not_found" }
@@ -313,6 +336,50 @@ export async function getOptimization(
       currentVersion: prompt.versions[0]?.version ?? inputVersion.version,
     },
     resultVersion: run.resultVersion?.version ?? null,
+  };
+}
+
+/**
+ * The optimization runs of the owner's prompt (not in the trash), newest
+ * first: all of them, or the latest `limit`. Null if there's no such prompt.
+ */
+export async function listOptimizations(
+  ownerId: string,
+  promptId: string,
+  { limit }: { limit?: number } = {},
+): Promise<OptimizationHistory | null> {
+  const prompt = await prisma.prompt.findFirst({
+    where: { id: promptId, ownerId, deletedAt: null },
+    select: { title: true },
+  });
+  if (!prompt) return null;
+  const where = { promptId, ownerId };
+  const [rows, total] = await prisma.$transaction([
+    prisma.optimizationRun.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+      select: {
+        id: true,
+        goal: true,
+        summary: true,
+        status: true,
+        model: true,
+        createdAt: true,
+        inputVersion: { select: { version: true } },
+        resultVersion: { select: { version: true } },
+      },
+    }),
+    prisma.optimizationRun.count({ where }),
+  ]);
+  return {
+    prompt,
+    runs: rows.map(({ inputVersion, resultVersion, ...run }) => ({
+      ...run,
+      inputVersion: inputVersion.version,
+      resultVersion: resultVersion?.version ?? null,
+    })),
+    total,
   };
 }
 

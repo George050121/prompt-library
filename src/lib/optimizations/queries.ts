@@ -15,3 +15,15 @@ export async function getMyOptimization(promptId: string, runId: string) {
   const { id: ownerId } = await requireUser();
   return service.getOptimization(ownerId, promptId, runId);
 }
+
+/**
+ * The signed-in user's optimization runs for a prompt, newest first, or
+ * null. See listOptimizations.
+ */
+export async function getMyOptimizationHistory(
+  promptId: string,
+  options: { limit?: number } = {},
+) {
+  const { id: ownerId } = await requireUser();
+  return service.listOptimizations(ownerId, promptId, options);
+}
