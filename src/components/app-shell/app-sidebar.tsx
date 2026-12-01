@@ -72,41 +72,45 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              render={<Link href="/" />}
-              tooltip="Prompt Library"
-              onClick={closeMobileSidebar}
-            >
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <BookOpen className="size-4" />
-              </div>
-              <span className="truncate font-semibold">Prompt Library</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
+      {/* One landmark for the whole sidebar, so screen reader users can jump
+          to it, or past it, like the page's main content. */}
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col">
+        <SidebarHeader>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                render={<Link href="/" />}
+                tooltip="Prompt Library"
+                onClick={closeMobileSidebar}
+              >
+                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                  <BookOpen className="size-4" />
+                </div>
+                <span className="truncate font-semibold">Prompt Library</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Library</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <Suspense fallback={<LibraryLinks pathname={null} />}>
-                <ActiveLibraryLinks />
-              </Suspense>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupLabel>Library</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <Suspense fallback={<LibraryLinks pathname={null} />}>
+                  <ActiveLibraryLinks />
+                </Suspense>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
 
-        {folders}
-        {categories}
+          {folders}
+          {categories}
 
-        {tags}
-      </SidebarContent>
+          {tags}
+        </SidebarContent>
+      </nav>
 
       <SidebarRail />
     </Sidebar>

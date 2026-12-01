@@ -18,11 +18,11 @@ export function SubfolderList({ folders }: { folders: FolderNode[] }) {
   // One list per page, so a fixed ID will do.
   const headingId = "subfolders-heading";
   return (
-    <section aria-labelledby={headingId} className="space-y-2">
+    <section aria-labelledby={headingId} className="@container space-y-2">
       <h2 id={headingId} className="text-sm font-medium text-muted-foreground">
         Folders
       </h2>
-      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
         {folders.map((folder) => (
           <li key={folder.id}>
             <Link

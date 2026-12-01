@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import type { FolderNode } from "@/lib/folder-tree";
+import { axeViolations } from "@/test/axe";
 import {
   createFolderAction,
   deleteFolderAction,
@@ -89,10 +90,18 @@ async function openMenu(
 }
 
 describe("FolderTree", () => {
+  it("has no accessibility problems, open or with a menu showing", async () => {
+    const { user } = renderTree({ initialOpen: ["work"] });
+    expect(await axeViolations(document.body)).toEqual([]);
+
+    await openMenu(user, "Work");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it("lists the top-level folders with their prompt counts", () => {
     renderTree();
-    expect(link("Work, 2 prompts")).toHaveAttribute("href", "/folders/work");
-    expect(link("Personal, 1 prompt")).toHaveAttribute(
+    expect(link("Work 2 prompts")).toHaveAttribute("href", "/folders/work");
+    expect(link("Personal 1 prompt")).toHaveAttribute(
       "href",
       "/folders/personal",
     );
@@ -109,7 +118,7 @@ describe("FolderTree", () => {
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(link("Emails, 3 prompts")).toBeVisible();
+    expect(link("Emails 3 prompts")).toBeVisible();
     expect(document.cookie).toContain("open_folders=work");
 
     await user.click(
@@ -121,14 +130,14 @@ describe("FolderTree", () => {
 
   it("starts with the folders that were open last time", () => {
     renderTree({ initialOpen: ["work"] });
-    expect(link("Emails, 3 prompts")).toBeVisible();
+    expect(link("Emails 3 prompts")).toBeVisible();
   });
 
   it("highlights the open folder and opens its parents", () => {
     navigation.pathname = "/folders/drafts";
     renderTree();
-    expect(link("Drafts, 0 prompts")).toHaveAttribute("aria-current", "page");
-    expect(link("Work, 2 prompts")).not.toHaveAttribute("aria-current");
+    expect(link("Drafts 0 prompts")).toHaveAttribute("aria-current", "page");
+    expect(link("Work 2 prompts")).not.toHaveAttribute("aria-current");
   });
 
   it("shows an empty state when there are no folders", () => {
@@ -141,10 +150,10 @@ describe("FolderTree", () => {
   it("links to the prompts in no folder, after the folders", () => {
     navigation.pathname = "/unfiled";
     renderTree();
-    const unfiled = link("Unfiled, 4 prompts");
+    const unfiled = link("Unfiled 4 prompts");
     expect(unfiled).toHaveAttribute("href", "/unfiled");
     expect(unfiled).toHaveAttribute("aria-current", "page");
-    expect(link("Personal, 1 prompt")).not.toHaveAttribute("aria-current");
+    expect(link("Personal 1 prompt")).not.toHaveAttribute("aria-current");
   });
 });
 
@@ -211,7 +220,7 @@ describe("creating folders", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "New folder" }));
-    await user.click(link("Personal, 1 prompt"));
+    await user.click(link("Personal 1 prompt"));
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(createAction).not.toHaveBeenCalled();
   });
@@ -362,14 +371,14 @@ describe("renaming folders", () => {
     await user.keyboard("{Enter}");
 
     expect(renameAction).not.toHaveBeenCalled();
-    expect(link("Work, 2 prompts")).toBeInTheDocument();
+    expect(link("Work 2 prompts")).toBeInTheDocument();
   });
 
   it("opens the menu on right-click", async () => {
     const { user } = renderTree();
     await user.pointer({
       keys: "[MouseRight]",
-      target: link("Personal, 1 prompt"),
+      target: link("Personal 1 prompt"),
     });
     expect(await screen.findByRole("menu")).toBeInTheDocument();
   });

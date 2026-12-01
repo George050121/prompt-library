@@ -30,7 +30,12 @@ async function AllTags() {
 
 function TagsSkeleton() {
   return (
-    <div className="space-y-4" aria-busy="true" aria-label="Loading tags">
+    <div
+      className="space-y-4"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading tags"
+    >
       <Skeleton className="h-8 w-full max-w-sm" />
       <div className="divide-y rounded-xl border">
         {[0, 1, 2, 3].map((row) => (

@@ -256,7 +256,7 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, open, openMobile, isMobile } = useSidebar();
 
   return (
     <Button
@@ -264,6 +264,8 @@ function SidebarTrigger({
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon-sm"
+      // Tells screen readers whether the sidebar is showing.
+      aria-expanded={isMobile ? openMobile : open}
       className={cn(className)}
       onClick={(event) => {
         onClick?.(event);
@@ -537,13 +539,17 @@ function SidebarMenuButton({
     };
   }
 
+  // The tooltip only shows on the collapsed, icons-only sidebar. Otherwise
+  // it's disabled, not just hidden: a hidden tooltip still opens on focus and
+  // takes the first Escape, so closing the phone sidebar took two presses.
+  const hideTooltip = state !== "collapsed" || isMobile;
   return (
-    <Tooltip>
+    <Tooltip disabled={hideTooltip}>
       {comp}
       <TooltipContent
         side="right"
         align="center"
-        hidden={state !== "collapsed" || isMobile}
+        hidden={hideTooltip}
         {...tooltip}
       />
     </Tooltip>

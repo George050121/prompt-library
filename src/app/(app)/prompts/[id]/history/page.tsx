@@ -168,6 +168,7 @@ function HistorySkeleton() {
     <div
       className="flex flex-col gap-6"
       aria-busy="true"
+      role="status"
       aria-label="Loading version history"
     >
       <div className="space-y-2">

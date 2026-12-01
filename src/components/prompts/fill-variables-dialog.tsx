@@ -88,7 +88,7 @@ export function FillVariablesDialog({
             onValuesChange={onValuesChange}
           />
 
-          <section aria-labelledby={`${id}-preview`} className="space-y-2">
+          <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2">
               <h3 id={`${id}-preview`} className="text-sm font-medium">
                 Preview
@@ -99,7 +99,15 @@ export function FillVariablesDialog({
                   : `${blanks} left as ${blanks === 1 ? "a variable" : "variables"}`}
               </p>
             </div>
-            <pre className="max-h-56 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+            {/* The preview region. It scrolls when the prompt is long, so it
+                takes focus: keyboard users can then scroll it with the arrow
+                keys. */}
+            <pre
+              tabIndex={0}
+              role="region"
+              aria-labelledby={`${id}-preview`}
+              className="max-h-56 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
               {parts.map((part, index) =>
                 part.kind === "text" ? (
                   part.text
@@ -118,7 +126,7 @@ export function FillVariablesDialog({
                 ),
               )}
             </pre>
-          </section>
+          </div>
         </form>
 
         <DialogFooter>

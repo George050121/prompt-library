@@ -229,6 +229,7 @@ function PromptSkeleton() {
     <div
       className="flex flex-col gap-6"
       aria-busy="true"
+      role="status"
       aria-label="Loading prompt"
     >
       <Skeleton className="h-4 w-40" />

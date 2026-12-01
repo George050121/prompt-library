@@ -6,6 +6,7 @@ export function PromptFormSkeleton() {
     <div
       className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]"
       aria-busy="true"
+      role="status"
       aria-label="Loading form"
     >
       <div className="flex flex-col gap-5">

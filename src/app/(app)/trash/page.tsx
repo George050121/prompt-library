@@ -100,6 +100,7 @@ function TrashSkeleton() {
     <div
       className="divide-y rounded-xl border"
       aria-busy="true"
+      role="status"
       aria-label="Loading the trash"
     >
       {[0, 1, 2].map((row) => (

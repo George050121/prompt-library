@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
 import { recordPromptCopyAction } from "@/lib/prompts/actions";
+import { axeViolations } from "@/test/axe";
 
 import { CopyButton } from "./copy-button";
 
@@ -116,6 +117,15 @@ describe("CopyButton with variables", () => {
     });
     return { user, dialog };
   }
+
+  it("opens a form with no accessibility problems", async () => {
+    const { dialog } = await openForm();
+    expect(await axeViolations(dialog)).toEqual([]);
+    // The preview can scroll, so keyboard users can focus it to scroll.
+    expect(
+      within(dialog).getByRole("region", { name: "Preview" }),
+    ).toHaveAttribute("tabindex", "0");
+  });
 
   it("asks for each variable once, showing defaults", async () => {
     const { dialog } = await openForm();

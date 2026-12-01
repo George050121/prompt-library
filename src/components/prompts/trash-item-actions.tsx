@@ -97,7 +97,7 @@ export function TrashItemActions({
           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           onClick={() => setConfirming(true)}
           disabled={busy}
-          aria-label={`Delete “${prompt.title}” forever`}
+          aria-label={`Delete forever: “${prompt.title}”`}
         >
           <Trash2 data-icon="inline-start" aria-hidden />
           Delete forever
