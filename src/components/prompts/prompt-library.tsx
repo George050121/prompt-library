@@ -116,12 +116,19 @@ export async function PromptLibrary({
   }
 
   return (
-    <div className="space-y-4">
+    // A container, so the grid's columns follow the room it has, not the
+    // window: with the sidebar open on a tablet, that's one column.
+    <div className="@container space-y-4">
       {toolbar}
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground" aria-live="polite">
+        {/* The heading for the prompts below it, between the page's title
+            and each prompt's. */}
+        <h2
+          className="shrink-0 text-sm font-normal text-muted-foreground"
+          aria-live="polite"
+        >
           {pluralize(result.total, filtered ? "matching prompt" : "prompt")}
-        </p>
+        </h2>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {controls}
           {sort ? (
@@ -132,7 +139,7 @@ export async function PromptLibrary({
       </div>
 
       {params.view === "grid" ? (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
           {result.items.map((prompt) => (
             <li key={prompt.id}>
               <PromptCard

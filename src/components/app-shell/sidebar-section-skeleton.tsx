@@ -21,6 +21,7 @@ export function SidebarSectionSkeleton({
     <SidebarGroup
       className="group-data-[collapsible=icon]:hidden"
       aria-busy="true"
+      role="status"
       aria-label={`Loading ${title.toLowerCase()}`}
     >
       <SidebarGroupLabel>{title}</SidebarGroupLabel>

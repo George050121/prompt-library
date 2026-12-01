@@ -16,6 +16,7 @@ import {
   updateCategoryAction,
 } from "@/lib/categories/actions";
 import type { CategoryWithCount } from "@/lib/categories/service";
+import { axeViolations } from "@/test/axe";
 
 import { CategoryList } from "./category-list";
 
@@ -77,13 +78,18 @@ async function openMenu(
 }
 
 describe("CategoryList", () => {
+  it("has no accessibility problems", async () => {
+    renderList();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it("links each category to its prompts, with a count", () => {
     renderList();
     expect(
-      screen.getByRole("link", { name: "Writing, 3 prompts" }),
+      screen.getByRole("link", { name: "Writing 3 prompts" }),
     ).toHaveAttribute("href", "/categories/writing");
     expect(
-      screen.getByRole("link", { name: "Other, 0 prompts" }),
+      screen.getByRole("link", { name: "Other 0 prompts" }),
     ).toBeInTheDocument();
   });
 
@@ -91,10 +97,10 @@ describe("CategoryList", () => {
     navigation.pathname = "/categories/other";
     renderList();
     expect(
-      screen.getByRole("link", { name: "Other, 0 prompts" }),
+      screen.getByRole("link", { name: "Other 0 prompts" }),
     ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.getByRole("link", { name: "Writing, 3 prompts" }),
+      screen.getByRole("link", { name: "Writing 3 prompts" }),
     ).not.toHaveAttribute("aria-current");
   });
 

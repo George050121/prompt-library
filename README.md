@@ -152,6 +152,11 @@ Run one group with `npx vitest run --project unit` or `--project db`.
 - Playwright starts `npm run dev` for you, or reuses one that's already running. The database must be running (`npm run db:start`).
 - Failed runs leave a report in `playwright-report/`. Open it with `npx playwright show-report`.
 
+**Accessibility** is checked with [axe](https://github.com/dequelabs/axe-core) against WCAG 2.2 A and AA, in two places:
+
+- [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts) checks the pages a signed-out visitor can reach, in light and dark, at phone and desktop widths.
+- Component tests call `axeViolations()` from [`src/test/axe.ts`](src/test/axe.ts) for signed-in parts such as the sidebar. jsdom has no layout, so those skip color contrast and target size, which only the browser tests check.
+
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and every push to `main`. One job, named **Checks**, runs these steps in order, against a throwaway Postgres container:
 
 1. Formatting

@@ -82,6 +82,7 @@ function OptimizationsSkeleton() {
     <div
       className="flex flex-col gap-6"
       aria-busy="true"
+      role="status"
       aria-label="Loading optimizations"
     >
       <div className="space-y-2">

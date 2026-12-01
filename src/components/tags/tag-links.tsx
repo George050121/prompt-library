@@ -4,6 +4,7 @@ import { Hash, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { SidebarPromptCount } from "@/components/app-shell/sidebar-count";
 import {
   SidebarGroup,
   SidebarGroupAction,
@@ -11,7 +12,6 @@ import {
   SidebarGroupLabel,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { pluralize } from "@/lib/format";
 import type { TagWithCount } from "@/lib/tags/service";
 
 /** How many tags the sidebar shows; the rest are on the tags page. */
@@ -59,7 +59,6 @@ export function TagLinks({ tags }: { tags: TagWithCount[] }) {
                     <Link
                       href={href}
                       aria-current={pathname === href ? "page" : undefined}
-                      aria-label={`#${tag.name}, ${pluralize(tag.promptCount, "prompt")}`}
                       onClick={close}
                       className={rowClass}
                     >
@@ -68,12 +67,7 @@ export function TagLinks({ tags }: { tags: TagWithCount[] }) {
                         aria-hidden
                       />
                       <span className="truncate">{tag.name}</span>
-                      <span
-                        className="ml-auto pl-1 text-xs text-sidebar-foreground/60 tabular-nums"
-                        aria-hidden
-                      >
-                        {tag.promptCount}
-                      </span>
+                      <SidebarPromptCount count={tag.promptCount} />
                     </Link>
                   </li>
                 );

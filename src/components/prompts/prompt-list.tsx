@@ -124,7 +124,7 @@ export function PromptList({
                       <Link
                         href={`/prompts/${prompt.id}`}
                         data-card-link
-                        className="truncate font-medium outline-none after:absolute after:inset-0"
+                        className="line-clamp-2 font-medium break-words outline-none after:absolute after:inset-0 md:line-clamp-1"
                       >
                         <Highlight text={prompt.title} matches={matches} />
                       </Link>

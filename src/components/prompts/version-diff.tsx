@@ -66,7 +66,7 @@ function Gutter({ children }: { children?: number | string }) {
   return (
     <span
       aria-hidden
-      className="px-2 text-right text-muted-foreground/70 tabular-nums select-none"
+      className="px-2 text-right text-muted-foreground tabular-nums select-none"
     >
       {children}
     </span>

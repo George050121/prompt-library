@@ -206,6 +206,7 @@ function UsageSkeleton() {
     <div
       className="max-w-3xl space-y-4"
       aria-busy="true"
+      role="status"
       aria-label="Loading AI usage"
     >
       <Skeleton className="h-6 w-32" />

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { startTransition, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { SidebarPromptCount } from "@/components/app-shell/sidebar-count";
 import { InlineNameInput } from "@/components/inline-name-input";
 import {
   AlertDialog,
@@ -254,18 +255,12 @@ function CategoryItem({
           <Link
             href={`/categories/${category.id}`}
             aria-current={active ? "page" : undefined}
-            aria-label={`${category.name}, ${pluralize(category.promptCount, "prompt")}`}
             onClick={onOpen}
             className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-2 outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <ColorDot color={category.color} />
             <span className="truncate">{category.name}</span>
-            <span
-              className="ml-auto pl-1 text-xs text-sidebar-foreground/60 tabular-nums"
-              aria-hidden
-            >
-              {category.promptCount}
-            </span>
+            <SidebarPromptCount count={category.promptCount} />
           </Link>
         )}
         <DropdownMenu

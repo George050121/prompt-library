@@ -68,7 +68,7 @@ describe("TrashItemActions", () => {
     const user = renderActions();
 
     await user.click(
-      screen.getByRole("button", { name: "Delete “Old draft” forever" }),
+      screen.getByRole("button", { name: "Delete forever: “Old draft”" }),
     );
     const dialog = await screen.findByRole("alertdialog", {
       name: "Delete this prompt forever?",
@@ -89,7 +89,7 @@ describe("TrashItemActions", () => {
     const user = renderActions();
 
     await user.click(
-      screen.getByRole("button", { name: "Delete “Old draft” forever" }),
+      screen.getByRole("button", { name: "Delete forever: “Old draft”" }),
     );
     const dialog = await screen.findByRole("alertdialog");
     await user.click(
@@ -110,7 +110,7 @@ describe("TrashItemActions", () => {
     const user = renderActions();
 
     await user.click(
-      screen.getByRole("button", { name: "Delete “Old draft” forever" }),
+      screen.getByRole("button", { name: "Delete forever: “Old draft”" }),
     );
     const dialog = await screen.findByRole("alertdialog");
     await user.click(

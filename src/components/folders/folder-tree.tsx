@@ -29,6 +29,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { SidebarPromptCount } from "@/components/app-shell/sidebar-count";
 import { dragData, dropData, useDragState } from "@/components/dnd/drag-state";
 import { InlineNameInput } from "@/components/inline-name-input";
 import {
@@ -53,7 +54,7 @@ import {
 } from "@/lib/folders/actions";
 import { saveOpenFolders } from "@/lib/folders/open-folders";
 import { FOLDER_LIMITS, type FolderDeleteOption } from "@/lib/folders/schemas";
-import { pluralize, shorten } from "@/lib/format";
+import { shorten } from "@/lib/format";
 import type { ActionFailure } from "@/lib/prompts/actions";
 import { cn } from "@/lib/utils";
 
@@ -433,18 +434,12 @@ function UnfiledItem({
         <Link
           href="/unfiled"
           aria-current={active ? "page" : undefined}
-          aria-label={`Unfiled, ${pluralize(count, "prompt")}`}
           onClick={onClick}
           className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-1 outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <Inbox className="size-4 shrink-0" aria-hidden />
           <span className="truncate">Unfiled</span>
-          <span
-            className="ml-auto pl-1 text-xs text-sidebar-foreground/60 tabular-nums"
-            aria-hidden
-          >
-            {count}
-          </span>
+          <SidebarPromptCount count={count} />
         </Link>
         {/* Lines the count up with the folders', which have a menu here. */}
         <span className="size-6 shrink-0" aria-hidden />
@@ -577,18 +572,12 @@ function FolderItem({
           <Link
             href={`/folders/${node.id}`}
             aria-current={active ? "page" : undefined}
-            aria-label={`${node.name}, ${pluralize(node.promptCount, "prompt")}`}
             onClick={tree.closeMobileSidebar}
             className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-1 outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <Icon className="size-4 shrink-0" aria-hidden />
             <span className="truncate">{node.name}</span>
-            <span
-              className="ml-auto pl-1 text-xs text-sidebar-foreground/60 tabular-nums"
-              aria-hidden
-            >
-              {node.promptCount}
-            </span>
+            <SidebarPromptCount count={node.promptCount} />
           </Link>
         )}
         <FolderMenu

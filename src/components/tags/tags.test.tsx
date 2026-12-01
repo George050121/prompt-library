@@ -10,6 +10,7 @@ import {
   renameTagAction,
 } from "@/lib/tags/actions";
 import type { TagWithCount } from "@/lib/tags/service";
+import { axeViolations } from "@/test/axe";
 
 import { SIDEBAR_TAGS, TagLinks } from "./tag-links";
 import { TagManager } from "./tag-manager";
@@ -63,6 +64,11 @@ async function openMenu(
 }
 
 describe("TagManager", () => {
+  it("has no accessibility problems", async () => {
+    renderManager();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it("lists every tag with how many prompts have it", () => {
     renderManager();
     const list = screen.getByRole("list", { name: "Tags" });
@@ -173,6 +179,11 @@ describe("TagLinks", () => {
     );
   }
 
+  it("has no accessibility problems", async () => {
+    renderLinks(tags);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it("links the most used tags, then the tags page for the rest", () => {
     const many = Array.from({ length: SIDEBAR_TAGS + 2 }, (_, index) =>
       tag(`tag-${String(index).padStart(2, "0")}`, index),
@@ -182,7 +193,7 @@ describe("TagLinks", () => {
       .getAllByRole("link")
       .map((link) => link.getAttribute("aria-label") ?? link.textContent);
     expect(links[0]).toBe(
-      `#tag-${SIDEBAR_TAGS + 1}, ${SIDEBAR_TAGS + 1} prompts`,
+      `tag-${SIDEBAR_TAGS + 1} ${SIDEBAR_TAGS + 1} prompts`,
     );
     expect(links).toHaveLength(SIDEBAR_TAGS + 1);
     expect(links.at(-1)).toBe(`All ${SIDEBAR_TAGS + 2} tags`);
@@ -195,8 +206,9 @@ describe("TagLinks", () => {
   it("highlights the tag whose page is open", () => {
     navigation.pathname = "/tags/mail";
     renderLinks(tags);
-    expect(
-      screen.getByRole("link", { name: "#mail, 1 prompt" }),
-    ).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "mail 1 prompt" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 });
