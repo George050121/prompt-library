@@ -35,9 +35,20 @@ function renderMenu() {
 }
 
 async function openMenu() {
-  await userEvent.click(screen.getByRole("button", { name: "Open user menu" }));
+  await userEvent.click(screen.getByRole("button", { name: /Open user menu/ }));
   await screen.findByRole("menu");
 }
+
+describe("UserMenu button", () => {
+  it("is named starting with the initials on screen, for a user with no picture", () => {
+    renderMenu();
+
+    // Voice control users say what they see, such as "click AL".
+    expect(
+      screen.getByRole("button", { name: "AL Open user menu" }),
+    ).toBeInTheDocument();
+  });
+});
 
 describe("UserMenu theme choice", () => {
   it("starts on System", async () => {
