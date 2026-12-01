@@ -67,19 +67,16 @@ export function UserMenu({ user }: { user: CurrentUser }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-full"
-            aria-label="Open user menu"
-          />
-        }
+        render={<Button variant="ghost" size="icon" className="rounded-full" />}
       >
         <Avatar className="size-8">
           {user.image ? <AvatarImage src={user.image} alt="" /> : null}
           <AvatarFallback>{initials(user)}</AvatarFallback>
-        </Avatar>
+        </Avatar>{" "}
+        {/* The button's name comes from its content: the initials when
+            there's no picture, then this. So it starts with what's on screen
+            ("AL Open user menu"), which is what voice control users say. */}
+        <span className="sr-only">Open user menu</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>

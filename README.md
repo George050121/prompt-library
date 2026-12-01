@@ -149,13 +149,19 @@ Run one group with `npx vitest run --project unit` or `--project db`.
 **End-to-end tests** use [Playwright](https://playwright.dev) and live in [`e2e/`](e2e). Run them with `npm run test:e2e`:
 
 - The first time, install the browser with `npx playwright install chromium`. The very first launch can be slow while macOS checks the new browser.
-- Playwright starts `npm run dev` for you, or reuses one that's already running. The database must be running (`npm run db:start`).
+- They test a production build on port 3100, which Playwright builds and starts for you. Your dev server on port 3000 can keep running.
+- They use their own database, **`prompt_library_e2e`**, created and migrated automatically ([`e2e/support/global-setup.ts`](e2e/support/global-setup.ts)), so your library is never touched. Postgres must be running (`npm run db:start`).
 - Failed runs leave a report in `playwright-report/`. Open it with `npx playwright show-report`.
 
-**Accessibility** is checked with [axe](https://github.com/dequelabs/axe-core) against WCAG 2.2 A and AA, in two places:
+The main flows are in [`e2e/flows/`](e2e/flows): signing in and out, creating, editing and copying a prompt, folders, categories and tags with filters and search, optimizing, restoring a version, and the trash. They need a signed-in user:
 
-- [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts) checks the pages a signed-out visitor can reach, in light and dark, at phone and desktop widths.
-- Component tests call `axeViolations()` from [`src/test/axe.ts`](src/test/axe.ts) for signed-in parts such as the sidebar. jsdom has no layout, so those skip color contrast and target size, which only the browser tests check.
+- **Signing in:** GitHub is the only way to sign in, and tests can't use it. So each test gets a fresh user with a session, made directly in the tests' database, as if they'd just signed in with GitHub ([`e2e/support/users.ts`](e2e/support/users.ts)). Use `test` from [`e2e/support/fixtures.ts`](e2e/support/fixtures.ts) for that. Fresh users keep tests apart, so they run in parallel.
+- **Claude** is faked by [`e2e/support/fake-claude.mjs`](e2e/support/fake-claude.mjs), which answers like the real API. The app under test gets a made-up key and `ANTHROPIC_BASE_URL` pointing at it, so tests never call Claude or cost anything.
+
+**Accessibility** is checked with [axe](https://github.com/dequelabs/axe-core) against WCAG 2.2 A and AA, in light and dark, at phone and desktop widths:
+
+- [`e2e/accessibility.spec.ts`](e2e/accessibility.spec.ts) checks the signed-out pages, and [`e2e/flows/accessibility.spec.ts`](e2e/flows/accessibility.spec.ts) the main signed-in pages, with data in the library.
+- Component tests call `axeViolations()` from [`src/test/axe.ts`](src/test/axe.ts). jsdom has no layout, so those skip checks that need one, such as color contrast; the browser tests run them.
 
 **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every pull request and every push to `main`. One job, named **Checks**, runs these steps in order, against a throwaway Postgres container:
 

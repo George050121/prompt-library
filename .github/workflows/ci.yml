@@ -15,7 +15,9 @@ permissions:
 
 # Test-only values for the CI database and Better Auth. None of these are real
 # secrets: the database is a throwaway container and GitHub sign-in isn't used.
-# No Anthropic key: no test calls Claude, and the app runs without one.
+# No Anthropic key: no test calls Claude. The end-to-end tests run the app
+# against a fake Claude API with a made-up key (see playwright.config.ts), and
+# use their own database, prompt_library_e2e, on the same Postgres service.
 env:
   DATABASE_URL: postgresql://postgres:postgres@localhost:5432/prompt_library
   BETTER_AUTH_SECRET: ci-only-test-secret-not-used-anywhere-else
