@@ -6,10 +6,13 @@ import { nextCookies } from "better-auth/next-js";
 
 import { createDefaultCategories } from "@/lib/categories/service";
 import { prisma } from "@/lib/db";
+import { authBaseURL } from "@/lib/deploy";
 
 // Better Auth server config. It also reads BETTER_AUTH_SECRET and BETTER_AUTH_URL
 // from the environment. Sessions are stored in the database (the Session table).
 export const auth = betterAuth({
+  // BETTER_AUTH_URL, except on Vercel previews (see authBaseURL).
+  baseURL: authBaseURL(process.env),
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   socialProviders: {
     github: {

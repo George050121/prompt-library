@@ -2,7 +2,7 @@
 
 A web app for saving prompts, organizing them into folders, categories and tags, and improving them with Claude.
 
-Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`). To run it in production, see [docs/production.md](docs/production.md).
+Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`). To deploy it, see [docs/deploy.md](docs/deploy.md); to run it in production, see [docs/production.md](docs/production.md).
 
 ## Using Prompt Library
 
@@ -43,6 +43,7 @@ Sign in with your GitHub account. Everything you save is private to you.
 - Vitest and Testing Library for unit tests, Playwright for end-to-end tests, GitHub Actions for CI
 - The [Claude API](https://docs.claude.com) for optimizing and test-running prompts
 - [Sentry](https://sentry.io) for error monitoring, when it's set up (see [docs/production.md](docs/production.md))
+- [Vercel](https://vercel.com) and [Neon](https://neon.com) for hosting, with a preview deployment for every pull request (see [docs/deploy.md](docs/deploy.md))
 
 ## Getting started
 
@@ -151,6 +152,7 @@ erDiagram
 | `npm run dev`          | Start the dev server at http://localhost:3000                  |
 | `npm run build`        | Build for production                                           |
 | `npm run check:bundle` | After a build, check that no secret is in what browsers get    |
+| `npm run vercel-build` | On Vercel: apply migrations, build, check for secrets          |
 | `npm run start`        | Run the production build                                       |
 | `npm run lint`         | Check the code with ESLint                                     |
 | `npm run typecheck`    | Generate route types, then check types with `tsc`              |
