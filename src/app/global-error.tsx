@@ -5,7 +5,8 @@ import "./globals.css";
 import { TriangleAlert } from "lucide-react";
 import { useTransition } from "react";
 
-import { errorDigest } from "@/components/errors/page-error";
+import { errorDigest } from "@/components/errors/error-digest";
+import { useReportError } from "@/components/errors/use-report-error";
 import { buttonVariants } from "@/components/ui/button";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -24,6 +25,7 @@ export default function GlobalError({
   const { theme } = useTheme();
   const [retrying, startRetry] = useTransition();
   const digest = errorDigest(error);
+  useReportError(error);
 
   return (
     <html

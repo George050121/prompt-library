@@ -1,6 +1,6 @@
 import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { getCurrentUser } from "@/lib/session";
-import { testRunInputSchema } from "@/lib/test-runs/schemas";
+import { TEST_RUN_TEXT_MAX, testRunInputSchema } from "@/lib/test-runs/schemas";
 import { runTest, testRunText } from "@/lib/test-runs/service";
 
 // Runs a prompt against Claude and streams the answer back as it's written,
@@ -43,6 +43,16 @@ export async function POST(
       { status: 503 },
     );
   }
+  if (text.length > TEST_RUN_TEXT_MAX) {
+    return Response.json(
+      {
+        message:
+          `With these values the prompt comes to ${count(text.length)} characters. ` +
+          `A test run can send up to ${count(TEST_RUN_TEXT_MAX)}, so shorten the values and try again.`,
+      },
+      { status: 413 },
+    );
+  }
 
   return new Response(ndjson(runTest(user.id, id, text, request.signal)), {
     headers: {
@@ -50,6 +60,11 @@ export async function POST(
       "cache-control": "no-store",
     },
   });
+}
+
+/** 100000 as "100,000". */
+function count(n: number): string {
+  return n.toLocaleString("en-US");
 }
 
 /** Sends each event as a line of JSON, as fast as the browser reads them. */

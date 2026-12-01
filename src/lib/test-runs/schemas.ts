@@ -19,6 +19,14 @@ export const TEST_RUN_VALUE_MAX = 20_000;
 
 const TEST_RUN_VARIABLES_MAX = 100;
 
+/**
+ * The longest text a test run sends, in characters, once the values are
+ * filled in. A prompt can be 50,000 characters, so this leaves room for the
+ * values. Without it, 100 long values could send about 2 million characters,
+ * some $2 of input on every run. This is about 25,000 tokens, or 10 cents.
+ */
+export const TEST_RUN_TEXT_MAX = 100_000;
+
 export const testRunInputSchema = z
   .object({
     source: z.enum(TEST_RUN_SOURCES).default("current"),
