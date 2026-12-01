@@ -7,19 +7,13 @@ import { useTransition } from "react";
 import { AllPromptsLink, EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 
-/**
- * The id Next.js gives an error thrown on the server, to find it in the
- * server's logs. The message itself is hidden in production.
- */
-export function errorDigest(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const digest = (error as { digest?: unknown }).digest;
-  return typeof digest === "string" && digest !== "" ? digest : undefined;
-}
+import { errorDigest } from "./error-digest";
+import { useReportError } from "./use-report-error";
 
 /**
  * What an error boundary shows when a page fails to load: try again, or go
- * back to the library. React already logs the error to the console.
+ * back to the library. React already logs the error to the console, and it's
+ * reported to Sentry if monitoring is on.
  */
 export function PageError({
   error,
@@ -32,6 +26,7 @@ export function PageError({
   const pathname = usePathname();
   const [retrying, startRetry] = useTransition();
   const digest = errorDigest(error);
+  useReportError(error);
 
   return (
     <EmptyState

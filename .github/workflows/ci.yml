@@ -84,6 +84,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Fails if any secret, or anything shaped like an API key, is in the
+      # files the app sends to browsers.
+      - name: Check no secrets reach the browser
+        run: npm run check:bundle
+
       - name: Install Playwright's Chromium
         run: npx playwright install --with-deps chromium
 

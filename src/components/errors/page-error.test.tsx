@@ -2,7 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { errorDigest, PageError } from "./page-error";
+import { errorDigest } from "./error-digest";
+import { PageError } from "./page-error";
 
 let pathname = "/folders/f1";
 vi.mock("next/navigation", () => ({ usePathname: () => pathname }));

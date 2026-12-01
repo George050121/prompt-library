@@ -2,7 +2,36 @@
 
 A web app for saving prompts, organizing them into folders, categories and tags, and improving them with Claude.
 
-Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`).
+Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`). To run it in production, see [docs/production.md](docs/production.md).
+
+## Using Prompt Library
+
+Sign in with your GitHub account. Everything you save is private to you.
+
+**Save a prompt.** Press **New prompt** (or <kbd>N</kbd>), give it a title, and paste the prompt. Write `{{name}}` for any part that changes each time you use it, such as `{{topic}}` or `{{audience}}`. You can also add a description, a folder, a category and tags now or later.
+
+**Use it.** On a prompt's page, **Copy** (or <kbd>C</kbd>) copies it. If it has `{{variables}}`, you fill them in first and see the finished prompt before it's copied.
+
+**Organize.**
+
+- **Folders** hold prompts, and folders can hold folders. Make one with **New folder** in the sidebar, and a folder inside it from that folder's **More** menu. To move a prompt, drag it onto a folder in the sidebar, or use **Move to folder…** in its **More actions** menu.
+- **Categories** say what kind of prompt it is, such as Writing or Coding. Each prompt has at most one, with a color.
+- **Tags** are free-form labels, as many as you like. Type one and press Enter.
+- **Favorites**: the star on a prompt puts it in Favorites in the sidebar.
+
+**Find a prompt.** Search (<kbd>/</kbd>) looks through titles, tags, descriptions and prompt text. On the library page, narrow the list by folder, category, tags or favorites, sort it (for example by **Most used**), and switch between grid and list. The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+K</kbd>) finds a prompt or folder by name, and can copy a prompt straight away. Press <kbd>?</kbd> for every shortcut.
+
+**Improve it with Claude.**
+
+- **Optimize** asks Claude to rewrite a prompt. Pick a goal, such as shorter or more structured, or write your own. You see the suggestion next to your version, with what changed and why. **Accept** saves it as a new version, and **Discard** keeps yours.
+- **Test run** sends a prompt to Claude, with its variables filled in, and shows the answer as it's written. On a suggestion, you can run your version and Claude's side by side.
+- Each person can make a limited number of AI requests a day (50 unless the server sets otherwise). **Settings** shows how many you've used and what they cost this month.
+
+**History.** Every save keeps the earlier version, with an optional note about what changed. **View history** shows what changed between versions, and any version can be restored. Restoring adds a new version, so nothing is lost.
+
+**Trash.** Deleting a prompt moves it to the trash, where you can restore it for 30 days. After that it's deleted for good.
+
+**Import and export.** **Settings** exports your library as a JSON file, or as Markdown files in a zip, and **Import** brings prompts in from JSON or Markdown files.
 
 ## Tech stack
 
@@ -12,7 +41,8 @@ Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`).
 - [Better Auth](https://www.better-auth.com) for sign-in with GitHub, with sessions stored in Postgres
 - ESLint and Prettier
 - Vitest and Testing Library for unit tests, Playwright for end-to-end tests, GitHub Actions for CI
-- Coming next: the Claude API (see `.env.example`)
+- The [Claude API](https://docs.claude.com) for optimizing and test-running prompts
+- [Sentry](https://sentry.io) for error monitoring, when it's set up (see [docs/production.md](docs/production.md))
 
 ## Getting started
 
@@ -120,6 +150,7 @@ erDiagram
 | ---------------------- | -------------------------------------------------------------- |
 | `npm run dev`          | Start the dev server at http://localhost:3000                  |
 | `npm run build`        | Build for production                                           |
+| `npm run check:bundle` | After a build, check that no secret is in what browsers get    |
 | `npm run start`        | Run the production build                                       |
 | `npm run lint`         | Check the code with ESLint                                     |
 | `npm run typecheck`    | Generate route types, then check types with `tsc`              |
@@ -153,7 +184,7 @@ Run one group with `npx vitest run --project unit` or `--project db`.
 - They use their own database, **`prompt_library_e2e`**, created and migrated automatically ([`e2e/support/global-setup.ts`](e2e/support/global-setup.ts)), so your library is never touched. Postgres must be running (`npm run db:start`).
 - Failed runs leave a report in `playwright-report/`. Open it with `npx playwright show-report`.
 
-The main flows are in [`e2e/flows/`](e2e/flows): signing in and out, creating, editing and copying a prompt, folders, categories and tags with filters and search, optimizing, restoring a version, and the trash. They need a signed-in user:
+The main flows are in [`e2e/flows/`](e2e/flows): signing in and out, creating, editing and copying a prompt, folders, categories and tags with filters and search, optimizing, restoring a version, and the trash. [`security.spec.ts`](e2e/flows/security.spec.ts) checks the security headers, and that no secret reaches the browser while the app is used. Every test there also fails if a page breaks the Content Security Policy. They need a signed-in user:
 
 - **Signing in:** GitHub is the only way to sign in, and tests can't use it. So each test gets a fresh user with a session, made directly in the tests' database, as if they'd just signed in with GitHub ([`e2e/support/users.ts`](e2e/support/users.ts)). Use `test` from [`e2e/support/fixtures.ts`](e2e/support/fixtures.ts) for that. Fresh users keep tests apart, so they run in parallel.
 - **Claude** is faked by [`e2e/support/fake-claude.mjs`](e2e/support/fake-claude.mjs), which answers like the real API. The app under test gets a made-up key and `ANTHROPIC_BASE_URL` pointing at it, so tests never call Claude or cost anything.
@@ -172,7 +203,8 @@ The main flows are in [`e2e/flows/`](e2e/flows): signing in and out, creating, e
 5. Database migrations
 6. Sample data (seeded twice, to prove it's safe to rerun)
 7. Production build
-8. End-to-end tests
+8. A check that no secret, or anything shaped like an API key, is in the files the app sends to browsers ([`scripts/check-client-bundle.ts`](scripts/check-client-bundle.ts))
+9. End-to-end tests
 
 The env values in the workflow are test-only placeholders, not secrets.
 

@@ -1,3 +1,7 @@
+import type { Instrumentation } from "next";
+
+import { SENTRY_DSN, sentryOptions } from "@/lib/monitoring";
+
 // Runs once as each Next.js server starts, before it handles any request.
 
 export async function register() {
@@ -15,4 +19,23 @@ export async function register() {
     const limitProblem = dailyLimitProblem();
     if (limitProblem) console.warn(limitProblem);
   }
+
+  // Error monitoring, if it's set up (see src/lib/monitoring.ts).
+  if (SENTRY_DSN) {
+    const Sentry = await import("@sentry/nextjs");
+    Sentry.init(sentryOptions(SENTRY_DSN));
+  }
 }
+
+/**
+ * Reports errors thrown on the server, in pages, server actions, route
+ * handlers and the proxy, to Sentry when monitoring is on. The browser shows
+ * these with an Error ID (the digest), which Sentry records too.
+ */
+export const onRequestError: Instrumentation.onRequestError = async (
+  ...args
+) => {
+  if (!SENTRY_DSN) return;
+  const Sentry = await import("@sentry/nextjs");
+  Sentry.captureRequestError(...args);
+};

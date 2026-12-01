@@ -11,18 +11,23 @@ import {
   SidebarGroupLabel,
 } from "@/components/ui/sidebar";
 
+import { useReportError } from "./use-report-error";
+
 // Error boundaries for the parts of the app shell that load their own data.
 // If one fails, only that part shows a problem, and the rest of the shell and
 // the page keep working.
 
 function SidebarSectionError({
   title,
+  error,
   retry,
 }: {
   title: string;
+  error: unknown;
   retry: () => void;
 }) {
   const [retrying, startRetry] = useTransition();
+  useReportError(error);
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>{title}</SidebarGroupLabel>
@@ -53,13 +58,20 @@ function SidebarSectionError({
 
 /** Wraps a sidebar section (Folders, Categories, Tags) that loads its items. */
 export const SidebarSectionBoundary = catchError(
-  ({ title }: { title: string }, { retry }) => (
-    <SidebarSectionError title={title} retry={retry} />
+  ({ title }: { title: string }, { error, retry }) => (
+    <SidebarSectionError title={title} error={error} retry={retry} />
   ),
 );
 
-function UserMenuError({ retry }: { retry: () => void }) {
+function UserMenuError({
+  error,
+  retry,
+}: {
+  error: unknown;
+  retry: () => void;
+}) {
   const [retrying, startRetry] = useTransition();
+  useReportError(error);
   return (
     <Button
       variant="ghost"
@@ -81,7 +93,7 @@ function UserMenuError({ retry }: { retry: () => void }) {
 
 /** Wraps the account menu in the top bar, which loads the signed-in user. */
 export const UserMenuBoundary = catchError(
-  (_props: Record<string, unknown>, { retry }) => (
-    <UserMenuError retry={retry} />
+  (_props: Record<string, unknown>, { error, retry }) => (
+    <UserMenuError error={error} retry={retry} />
   ),
 );

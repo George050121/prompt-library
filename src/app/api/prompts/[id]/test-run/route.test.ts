@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isClaudeSetUp } from "@/lib/ai/claude";
 import { getCurrentUser } from "@/lib/session";
-import type { TestRunEvent } from "@/lib/test-runs/schemas";
+import { TEST_RUN_TEXT_MAX, type TestRunEvent } from "@/lib/test-runs/schemas";
 import { runTest, testRunText } from "@/lib/test-runs/service";
 
 import { POST } from "./route";
@@ -140,5 +140,25 @@ describe("POST /api/prompts/[id]/test-run", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ message: "Not set up." });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("turns down a filled-in prompt that's too long to send", async () => {
+    text.mockResolvedValue("x".repeat(TEST_RUN_TEXT_MAX + 1));
+    const res = await post({}).response;
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      message:
+        "With these values the prompt comes to 100,001 characters. A test run " +
+        "can send up to 100,000, so shorten the values and try again.",
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("sends a filled-in prompt right at the limit", async () => {
+    text.mockResolvedValue("x".repeat(TEST_RUN_TEXT_MAX));
+    run.mockImplementation(async function* () {});
+    const res = await post({}).response;
+    expect(res.status).toBe(200);
+    expect(run).toHaveBeenCalled();
   });
 });
