@@ -1,6 +1,6 @@
 # Running Prompt Library in production
 
-What to set up before the team relies on the app, and how to check each part. The app is meant to run on [Vercel](https://vercel.com) with a hosted Postgres database (see PRO-8).
+What to set up before the team relies on the app, and how to check each part. The app runs on [Vercel](https://vercel.com), with its database on [Neon](https://neon.com): [deploy.md](deploy.md) sets that up.
 
 | Item                                     | State                                                             |
 | ---------------------------------------- | ----------------------------------------------------------------- |
@@ -13,22 +13,7 @@ What to set up before the team relies on the app, and how to check each part. Th
 
 ## Environment variables
 
-Set these in Vercel, under **Project → Settings → Environment Variables**, for **Production** (and **Preview**, with values of their own). Mark the secrets as **Sensitive**, so they can't be read back from the dashboard. Secrets live only in Vercel: never in the repository, and never in a `NEXT_PUBLIC_` variable, since those are built into the code browsers download.
-
-| Variable                 | Secret | What to put                                                                                         |
-| ------------------------ | ------ | --------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`           | Yes    | The production database's connection string, from the database host                                 |
-| `BETTER_AUTH_SECRET`     | Yes    | A new random value, not the one you use locally: `openssl rand -base64 32`                          |
-| `BETTER_AUTH_URL`        | No     | The app's address, such as `https://prompts.example.com`                                            |
-| `GITHUB_CLIENT_ID`       | No     | From a GitHub OAuth app made for production (below)                                                 |
-| `GITHUB_CLIENT_SECRET`   | Yes    | From the same OAuth app                                                                             |
-| `ANTHROPIC_API_KEY`      | Yes    | A key from the Claude Console workspace made for this app (see [AI usage limits](#ai-usage-limits)) |
-| `ANTHROPIC_MODEL`        | No     | Optional. Defaults to `claude-opus-5-5`                                                             |
-| `AI_DAILY_LIMIT`         | No     | Optional. AI requests per person per day. Defaults to 50                                            |
-| `CRON_SECRET`            | Yes    | A new random value: `openssl rand -base64 32`. Vercel Cron uses it to empty the trash               |
-| `NEXT_PUBLIC_SENTRY_DSN` | No     | Optional. Turns on [error monitoring](#error-monitoring)                                            |
-
-**GitHub OAuth app.** Make a new one for production (GitHub → **Settings → Developer settings → OAuth Apps → New OAuth App**), rather than reusing the local one. Set **Homepage URL** to the app's address, and **Authorization callback URL** to that address followed by `/api/auth/callback/github`. If the local app's client secret was ever shared, regenerate it there too.
+[deploy.md](deploy.md#4-set-the-environment-variables) lists every variable, with what to set for production and for previews. Secrets live only in Vercel, marked **Sensitive** so they can't be read back from the dashboard: never in the repository, and never in a `NEXT_PUBLIC_` variable, since those are built into the code browsers download.
 
 After changing any variable, redeploy: Vercel only applies them to new deployments.
 
@@ -74,8 +59,9 @@ The app doesn't upload source maps, so errors in the browser point into minified
 
 1. In Vercel, under **Project → Settings → Domains**, add the domain, and create the DNS records Vercel shows.
 2. Vercel issues the HTTPS certificate and sends plain HTTP on to HTTPS by itself. The app also tells browsers to always use HTTPS, with `Strict-Transport-Security`.
-3. Set `BETTER_AUTH_URL` to `https://` and the domain, and update the GitHub OAuth app's two URLs to match.
-4. Redeploy, and sign in on the domain to check it.
+3. Set `BETTER_AUTH_URL` to `https://` and the domain, and update the production GitHub OAuth app's two URLs to match.
+4. Under **Settings → Domains**, redirect the `vercel.app` address to the domain, so everyone signs in on one address.
+5. Redeploy, and sign in on the domain to check it.
 
 ## AI usage limits
 

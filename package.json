@@ -7,6 +7,7 @@
     "build": "next build",
     "check:bundle": "tsx scripts/check-client-bundle.ts",
     "start": "next start",
+    "vercel-build": "tsx scripts/vercel-build.ts",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
@@ -27,7 +28,7 @@
     "optimizer:fixtures": "tsx --conditions=react-server scripts/optimize-fixtures.ts"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": "^22.12.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
