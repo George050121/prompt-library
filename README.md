@@ -262,3 +262,7 @@ The repo includes VS Code settings that format with Prettier on save and fix ESL
 - **Secrets stay on the server.** Never import server-only modules (database, Claude client) from client components.
 - **Keep Prisma packages in sync.** `prisma`, `@prisma/client` and `@prisma/adapter-pg` are pinned to the same version. Upgrade them together.
 - **`overrides` in `package.json`:** `@babel/core` is pinned to 7.x. Better Auth lists TanStack Start as an optional peer, and npm otherwise tries to resolve that unused chain, which wants a Babel 8 release candidate and fails to install. Remove the override once a plain `npm install` works without it.
+
+## License
+
+[MIT](LICENSE): anyone may use, copy, change and share the code, as long as they keep the copyright notice.
