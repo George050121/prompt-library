@@ -31,7 +31,7 @@ test("create nested folders and move a prompt into one", async ({ page }) => {
     body: "Write a thank-you note to {{name}}.",
   });
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Move to folder…" }).click();
+  await page.getByRole("menuitem", { name: "Move to…" }).click();
   await page
     .getByRole("dialog")
     .getByRole("option", { name: /Work \/ Emails/ })

@@ -11,6 +11,7 @@ import {
   setPromptsCategoryAction,
 } from "@/lib/prompts/actions";
 import type { PromptDTO } from "@/lib/prompts/service";
+import { ownLibrary } from "@/test/libraries";
 
 import { tagMessage } from "./bulk-actions-bar";
 import { PromptList } from "./prompt-list";
@@ -39,6 +40,7 @@ const now = new Date("2026-11-22T12:00:00Z");
 const prompt = (id: string, title: string): PromptDTO => ({
   id,
   workspaceId: null,
+  workspace: null,
   title,
   body: `${title} text`,
   description: null,
@@ -74,7 +76,12 @@ function renderList() {
   const user = userEvent.setup();
   render(
     <>
-      <PromptList prompts={prompts} now={now} options={options} />
+      <PromptList
+        prompts={prompts}
+        now={now}
+        options={options}
+        libraries={[ownLibrary(options.folders)]}
+      />
       <Toaster />
     </>,
   );

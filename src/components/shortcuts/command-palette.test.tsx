@@ -8,7 +8,13 @@ import { CommandPalette } from "./command-palette";
 
 const recent: PaletteResults = {
   prompts: [
-    { id: "p1", title: "Plan my week", body: "Plan it", folder: "Personal" },
+    {
+      id: "p1",
+      title: "Plan my week",
+      body: "Plan it",
+      folder: "Personal",
+      workspace: null,
+    },
   ],
   folders: [],
 };
@@ -20,10 +26,17 @@ const found: PaletteResults = {
       title: "Summarize notes",
       body: "Summarize {{notes}}",
       folder: "Work",
+      workspace: null,
     },
-    { id: "p3", title: "Summary email", body: "Write it", folder: null },
+    {
+      id: "p3",
+      title: "Summary email",
+      body: "Write it",
+      folder: null,
+      workspace: null,
+    },
   ],
-  folders: [{ id: "f1", path: "Work / Summaries" }],
+  folders: [{ id: "f1", path: "Work / Summaries", workspace: null }],
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;

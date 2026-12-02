@@ -84,3 +84,9 @@ export function formatCost(dollarAmount: number): string {
   if (dollarAmount > 0 && dollarAmount < 0.005) return "less than $0.01";
   return dollars.format(dollarAmount);
 }
+
+/** "Ada", "Ada and Grace", or "Ada, Grace and Linus". */
+export function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}

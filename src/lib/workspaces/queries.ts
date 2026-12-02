@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { requireUser } from "@/lib/session";
 
 import * as service from "./service";
@@ -15,13 +17,14 @@ export async function listMyWorkspaces() {
 
 /**
  * A workspace the signed-in user is in, with its members, or null. The
- * user's own ID comes with it, to mark them in the member list.
+ * user's own ID comes with it, to mark them in the member list. Cached for
+ * the rest of the request, as a workspace's header and page both read it.
  */
-export async function getMyWorkspace(id: string) {
+export const getMyWorkspace = cache(async (id: string) => {
   const { id: userId } = await requireUser();
   const workspace = await service.getWorkspace(userId, id);
   return workspace ? { workspace, userId } : null;
-}
+});
 
 /** Where an invite link leads, for the signed-in user. */
 export async function lookupMyInvite(token: string) {

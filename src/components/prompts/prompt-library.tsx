@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { pluralize } from "@/lib/format";
+import { getMyLibraries } from "@/lib/library/queries";
 import {
   type LibraryParams,
   libraryHref,
@@ -25,14 +26,19 @@ import { SortMenu } from "./sort-menu";
 const PAGE_SIZE = 24;
 
 /**
- * A page of the signed-in user's prompts as a grid or list, sorted, with
- * paging: the whole library (perhaps searched and filtered), one folder's,
- * category's or tag's prompts, or the prompts in no folder. It's sorted by the
- * URL's sort, or else the one the user chose last; search results come best
- * match first instead. Reads the session, so it must sit inside <Suspense>.
+ * A page of a library's prompts as a grid or list, sorted, with paging: the
+ * whole library (perhaps searched and filtered), one folder's, category's or
+ * tag's prompts, or the prompts in no folder. The library is the signed-in
+ * user's own, or a workspace's (`workspaceId`); with `everywhere`, it's every
+ * library they can see, such as for a search of everything. It's sorted by
+ * the URL's sort, or else the one the user chose last; search results come
+ * best match first instead. Reads the session, so it must sit inside
+ * <Suspense>.
  */
 export async function PromptLibrary({
   params,
+  workspaceId = null,
+  everywhere = false,
   folderId,
   folderIds,
   categoryId,
@@ -47,6 +53,13 @@ export async function PromptLibrary({
   empty,
 }: {
   params: LibraryParams;
+  /** The workspace whose prompts to show, or null for the user's own. */
+  workspaceId?: string | null;
+  /**
+   * Prompts from every library the user can see, not just `workspaceId`'s,
+   * each showing which workspace it's in.
+   */
+  everywhere?: boolean;
   /** Only this folder's prompts, or null for prompts in no folder. */
   folderId?: string | null;
   /** Only prompts in these folders, such as a folder and its subfolders. */
@@ -81,21 +94,27 @@ export async function PromptLibrary({
   const sort = search
     ? undefined
     : (params.sort ?? (await getMyLibrarySort()) ?? DEFAULT_PROMPT_SORT);
-  const [result, options] = await Promise.all([
-    listMyPrompts({
-      ...(sort && { sort }),
-      page: params.page,
-      pageSize: PAGE_SIZE,
-      ...(folderId !== undefined && { folderId }),
-      ...(folderIds && { folderIds }),
-      ...(categoryId !== undefined && { categoryId }),
-      ...(tagIds && { tagIds }),
-      ...(tagMatch && { tagMatch }),
-      ...(favoritesOnly && { favoritesOnly }),
-      ...(search && { search }),
-    }),
-    // Folders, categories and tags for each prompt's menu and the list's actions.
-    getMyPromptFormOptions(),
+  const [result, options, libraries] = await Promise.all([
+    listMyPrompts(
+      {
+        ...(sort && { sort }),
+        page: params.page,
+        pageSize: PAGE_SIZE,
+        ...(folderId !== undefined && { folderId }),
+        ...(folderIds && { folderIds }),
+        ...(categoryId !== undefined && { categoryId }),
+        ...(tagIds && { tagIds }),
+        ...(tagMatch && { tagMatch }),
+        ...(favoritesOnly && { favoritesOnly }),
+        ...(search && { search }),
+      },
+      workspaceId,
+      { everywhere },
+    ),
+    // Categories and tags for the list's actions.
+    getMyPromptFormOptions(workspaceId),
+    // Where each prompt can be moved to.
+    getMyLibraries(),
   ]);
   const now = new Date();
 
@@ -146,7 +165,8 @@ export async function PromptLibrary({
                 prompt={prompt}
                 sort={sort}
                 now={now}
-                folders={options.folders}
+                libraries={libraries}
+                workspaceId={workspaceId}
               />
             </li>
           ))}
@@ -157,6 +177,8 @@ export async function PromptLibrary({
           sort={sort}
           now={now}
           options={options}
+          libraries={libraries}
+          workspaceId={workspaceId}
         />
       )}
 

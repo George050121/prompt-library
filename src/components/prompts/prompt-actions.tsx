@@ -33,7 +33,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useShortcut } from "@/hooks/use-shortcut";
-import type { FolderOption } from "@/lib/folder-tree";
+import { libraryPath } from "@/lib/library/paths";
+import type { LibraryChoice } from "@/lib/library/types";
 import { shorten } from "@/lib/format";
 import {
   type ActionFailure,
@@ -86,16 +87,18 @@ async function undoDelete(
 /** Copy, Edit and the "More" menu on a prompt's page. */
 export function PromptActions({
   prompt,
-  folders,
+  libraries,
 }: {
   prompt: {
     id: string;
     title: string;
     body: string;
+    /** Its workspace, or null for the user's own library. */
+    workspaceId: string | null;
     folder: { id: string; name: string } | null;
   };
-  /** The user's folders, for "Move to folder…". */
-  folders: FolderOption[];
+  /** Where it can be moved to, for "Move to…". */
+  libraries: LibraryChoice[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -147,12 +150,12 @@ export function PromptActions({
             void undoDelete(prompt, () => router.push(`/prompts/${prompt.id}`)),
         },
       });
-      // Leave the deleted prompt's page for the library. Replace it in the
+      // Leave the deleted prompt's page for its library. Replace it in the
       // history, so Back doesn't return to it. Updates after an await need
       // their own transition to stay part of this one.
       startTransition(() => {
         setConfirmingDelete(false);
-        router.replace("/");
+        router.replace(libraryPath(prompt.workspaceId));
       });
     });
   }
@@ -189,7 +192,7 @@ export function PromptActions({
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setMoving(true)}>
               <FolderInput />
-              Move to folder…
+              Move to…
             </DropdownMenuItem>
             <DropdownMenuLinkItem
               closeOnClick
@@ -229,10 +232,11 @@ export function PromptActions({
           {
             id: prompt.id,
             title: prompt.title,
+            workspaceId: prompt.workspaceId,
             folderId: prompt.folder?.id ?? null,
           },
         ]}
-        folders={folders}
+        libraries={libraries}
       />
 
       <AlertDialog

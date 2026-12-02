@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordPromptCopyAction } from "@/lib/prompts/actions";
 import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptDTO } from "@/lib/prompts/service";
+import { ownLibrary } from "@/test/libraries";
 
 import { Pagination, ViewToggle } from "./library-controls";
 import { PromptCard } from "./prompt-card";
@@ -25,6 +26,7 @@ const options = {
   categories: [],
   tags: [],
 };
+const libraries = [ownLibrary(options.folders)];
 
 const recordCopyAction = vi.mocked(recordPromptCopyAction);
 
@@ -40,6 +42,7 @@ function makePrompt(overrides: Partial<PromptDTO> = {}): PromptDTO {
   return {
     id: "p1",
     workspaceId: null,
+    workspace: null,
     title: "Follow-up email after a meeting",
     body: "You are writing a follow-up email.\n\nRecipient: {{name}}\nTopic: {{topic}}",
     description: null,
@@ -70,7 +73,7 @@ const card = () =>
 describe("PromptCard", () => {
   it("shows the title, the start of the prompt and its details, and links to it", () => {
     render(
-      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+      <PromptCard prompt={makePrompt()} now={now} libraries={libraries} />,
     );
 
     // The title's link opens the prompt; it's stretched over the whole card.
@@ -102,7 +105,7 @@ describe("PromptCard", () => {
     recordCopyAction.mockResolvedValue({ ok: true, data: null });
     // No variables, so it copies straight away (see copy-button.test.tsx).
     const prompt = makePrompt({ body: "Summarize these notes." });
-    render(<PromptCard prompt={prompt} now={now} folders={options.folders} />);
+    render(<PromptCard prompt={prompt} now={now} libraries={libraries} />);
 
     const copy = screen.getByRole("button", {
       name: "Copy “Follow-up email after a meeting”",
@@ -118,7 +121,7 @@ describe("PromptCard", () => {
 
   it("shows three tags and a count for the rest", () => {
     render(
-      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+      <PromptCard prompt={makePrompt()} now={now} libraries={libraries} />,
     );
 
     const tags = screen.getByRole("list", { name: "Tags" });
@@ -131,7 +134,7 @@ describe("PromptCard", () => {
 
   it("links each tag to its prompts, outside the card's link", () => {
     render(
-      <PromptCard prompt={makePrompt()} now={now} folders={options.folders} />,
+      <PromptCard prompt={makePrompt()} now={now} libraries={libraries} />,
     );
 
     const tag = screen.getByRole("link", { name: "#email" });
@@ -151,7 +154,7 @@ describe("PromptCard", () => {
           isFavorite: false,
         })}
         now={now}
-        folders={options.folders}
+        libraries={libraries}
       />,
     );
 
@@ -174,7 +177,7 @@ describe("a card under each sort", () => {
         prompt={makePrompt(overrides)}
         sort={sort}
         now={now}
-        folders={options.folders}
+        libraries={libraries}
       />,
     );
     return card()!;
@@ -231,6 +234,7 @@ describe("PromptList", () => {
         ]}
         now={now}
         options={options}
+        libraries={libraries}
       />,
     );
 
@@ -268,6 +272,7 @@ describe("PromptList", () => {
         sort="most-used"
         now={now}
         options={options}
+        libraries={libraries}
       />,
     );
     const rows = screen

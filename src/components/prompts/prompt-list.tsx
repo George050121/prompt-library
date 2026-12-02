@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
+import type { LibraryChoice } from "@/lib/library/types";
 import type { PromptFormOptions } from "@/lib/prompts/form-values";
 import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptListItem } from "@/lib/prompts/service";
@@ -15,7 +16,13 @@ import { CopyButton } from "./copy-button";
 import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
-import { CategoryBadge, FolderLabel, SortDetail, TagList } from "./prompt-meta";
+import {
+  CategoryBadge,
+  FolderLabel,
+  SortDetail,
+  TagList,
+  WorkspaceLabel,
+} from "./prompt-meta";
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
@@ -33,20 +40,27 @@ const checkboxClass =
  * sidebar folder; dragging a checked row takes all the checked ones. A search
  * result highlights the words that matched, and its second line shows the
  * part of the prompt where they are. Each row ends with what the list's sort
- * goes by, such as when it was updated or how often it was used.
+ * goes by, such as when it was updated or how often it was used. A prompt
+ * from another library than the page's shows which workspace it's in.
  */
 export function PromptList({
   prompts,
   sort = "updated",
   now,
   options,
+  libraries,
+  workspaceId = null,
 }: {
   prompts: PromptListItem[];
   /** The list's sort. Search results have none: they show when it was updated. */
   sort?: PromptSort;
   now: Date;
-  /** The user's folders, categories and tags, for the actions. */
+  /** The page's library's folders, categories and tags, for the actions. */
   options: PromptFormOptions;
+  /** Where prompts can be moved to, for "Move to…". */
+  libraries: LibraryChoice[];
+  /** The page's workspace, or null for the user's own library. */
+  workspaceId?: string | null;
 }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // The last row clicked, where a Shift-click range starts.
@@ -111,6 +125,7 @@ export function PromptList({
                   kind: "prompts",
                   ids: dragged.map((item) => item.id),
                   title: prompt.title,
+                  workspaceIds: dragged.map((item) => item.workspaceId),
                   folderIds: dragged.map((item) => item.folder?.id ?? null),
                   onMoved: isSelected ? clear : undefined,
                 }}
@@ -143,6 +158,9 @@ export function PromptList({
                     {prompt.category ? (
                       <CategoryBadge category={prompt.category} />
                     ) : null}
+                    {prompt.workspace && prompt.workspace.id !== workspaceId ? (
+                      <WorkspaceLabel workspace={prompt.workspace} />
+                    ) : null}
                     {prompt.folder ? (
                       <FolderLabel folder={prompt.folder} />
                     ) : null}
@@ -169,7 +187,7 @@ export function PromptList({
                 <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-0.5 *:pointer-events-auto">
                   <FavoriteButton prompt={prompt} />
                   <CopyButton prompt={prompt} iconOnly />
-                  <PromptItemMenu prompt={prompt} folders={options.folders} />
+                  <PromptItemMenu prompt={prompt} libraries={libraries} />
                 </div>
               </DraggablePrompt>
             </li>
@@ -178,7 +196,12 @@ export function PromptList({
       </ul>
 
       {chosen.length > 0 ? (
-        <BulkActionsBar selected={chosen} options={options} onDone={clear} />
+        <BulkActionsBar
+          selected={chosen}
+          options={options}
+          libraries={libraries}
+          onDone={clear}
+        />
       ) : null}
     </div>
   );

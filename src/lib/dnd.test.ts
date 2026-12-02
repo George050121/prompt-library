@@ -1,27 +1,35 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  crossesLibraries,
   type DragItem,
+  dropPlace,
   dropPosition,
   type DropTarget,
   folderDestination,
 } from "./dnd";
 
-const prompts = (folderIds: (string | null)[]): DragItem => ({
+const prompts = (
+  folderIds: (string | null)[],
+  workspaceIds: (string | null)[] = folderIds.map(() => null),
+): DragItem => ({
   kind: "prompts",
   ids: folderIds.map((_, index) => `p${index}`),
   title: "A prompt",
   folderIds,
+  workspaceIds,
 });
 
 const folderItem = (
   id: string,
   parentId: string | null,
   index: number,
+  workspaceId: string | null = null,
 ): Extract<DragItem, { kind: "folder" }> => ({
   kind: "folder",
   id,
   name: id,
+  workspaceId,
   parentId,
   index,
 });
@@ -31,13 +39,26 @@ const folderTarget = (
   parentId: string | null,
   index: number,
   ancestorIds: string[] = parentId ? [parentId] : [],
+  workspaceId: string | null = null,
 ): Extract<DropTarget, { kind: "folder" }> => ({
   kind: "folder",
   folderId,
   name: folderId,
+  workspaceId,
   parentId,
   index,
   ancestorIds,
+});
+
+const unfiled = (workspaceId: string | null = null): DropTarget => ({
+  kind: "unfiled",
+  workspaceId,
+});
+
+const workspaceRow = (workspaceId: string): DropTarget => ({
+  kind: "workspace",
+  workspaceId,
+  name: workspaceId,
 });
 
 // A 40px row from y = 100 to y = 140. The top and bottom 10px are its edges.
@@ -51,9 +72,9 @@ describe("dropPosition for prompts", () => {
     expect(
       dropPosition(prompts(["a"]), folderTarget("b", null, 1), TOP, rect),
     ).toBe("inside");
-    expect(
-      dropPosition(prompts(["a", null]), { kind: "unfiled" }, TOP, rect),
-    ).toBe("inside");
+    expect(dropPosition(prompts(["a", null]), unfiled(), TOP, rect)).toBe(
+      "inside",
+    );
   });
 
   it("won't drop prompts where they all already are", () => {
@@ -65,9 +86,7 @@ describe("dropPosition for prompts", () => {
         rect,
       ),
     ).toBeNull();
-    expect(
-      dropPosition(prompts([null]), { kind: "unfiled" }, MIDDLE, rect),
-    ).toBeNull();
+    expect(dropPosition(prompts([null]), unfiled(), MIDDLE, rect)).toBeNull();
     // One of them is elsewhere, so there's something to move.
     expect(
       dropPosition(
@@ -98,7 +117,7 @@ describe("dropPosition for folders", () => {
     for (const y of [TOP, MIDDLE, BOTTOM]) {
       expect(dropPosition(work, deep, y, rect)).toBeNull();
     }
-    expect(dropPosition(work, { kind: "unfiled" }, MIDDLE, rect)).toBeNull();
+    expect(dropPosition(work, unfiled(), MIDDLE, rect)).toBeNull();
   });
 
   it("won't drop a folder into the folder it's already in", () => {
@@ -110,6 +129,85 @@ describe("dropPosition for folders", () => {
     expect(
       dropPosition(emails, folderTarget("work", null, 0), BOTTOM, rect),
     ).toBe("after");
+  });
+});
+
+describe("drops across libraries", () => {
+  it("moves prompts to another library's folder, Unfiled or workspace", () => {
+    // In Unfiled in the user's own library.
+    const own = prompts([null]);
+    expect(dropPosition(own, unfiled("design"), MIDDLE, rect)).toBe("inside");
+    expect(dropPosition(own, workspaceRow("design"), MIDDLE, rect)).toBe(
+      "inside",
+    );
+    expect(
+      dropPosition(
+        own,
+        folderTarget("briefs", null, 0, [], "design"),
+        TOP,
+        rect,
+      ),
+    ).toBe("inside");
+    // Already in the workspace's Unfiled.
+    const shared = prompts([null], ["design"]);
+    expect(dropPosition(shared, unfiled("design"), MIDDLE, rect)).toBeNull();
+    expect(
+      dropPosition(shared, workspaceRow("design"), MIDDLE, rect),
+    ).toBeNull();
+    expect(dropPosition(shared, unfiled(), MIDDLE, rect)).toBe("inside");
+  });
+
+  it("only puts a folder from another library into a folder", () => {
+    const own = folderItem("a", null, 0);
+    const briefs = folderTarget("briefs", null, 0, [], "design");
+    expect(dropPosition(own, briefs, TOP, rect)).toBe("inside");
+    expect(dropPosition(own, briefs, BOTTOM, rect)).toBe("inside");
+    expect(dropPosition(own, unfiled("design"), MIDDLE, rect)).toBeNull();
+  });
+
+  it("puts a folder at a workspace's top level from its row", () => {
+    expect(
+      dropPosition(folderItem("a", null, 0), workspaceRow("design"), TOP, rect),
+    ).toBe("inside");
+    // Already at the top level there.
+    expect(
+      dropPosition(
+        folderItem("a", null, 0, "design"),
+        workspaceRow("design"),
+        MIDDLE,
+        rect,
+      ),
+    ).toBeNull();
+    // In one of its folders, so it can come up to the top level.
+    expect(
+      dropPosition(
+        folderItem("a", "briefs", 0, "design"),
+        workspaceRow("design"),
+        MIDDLE,
+        rect,
+      ),
+    ).toBe("inside");
+  });
+
+  it("knows when a drop moves something to another library", () => {
+    expect(crossesLibraries(prompts([null]), unfiled())).toBe(false);
+    expect(
+      crossesLibraries(prompts([null, null], [null, "design"]), unfiled()),
+    ).toBe(true);
+    expect(
+      crossesLibraries(
+        folderItem("a", null, 0, "design"),
+        workspaceRow("design"),
+      ),
+    ).toBe(false);
+    expect(dropPlace(workspaceRow("design"))).toEqual({
+      workspaceId: "design",
+      folderId: null,
+    });
+    expect(dropPlace(folderTarget("briefs", null, 0, [], "design"))).toEqual({
+      workspaceId: "design",
+      folderId: "briefs",
+    });
   });
 });
 

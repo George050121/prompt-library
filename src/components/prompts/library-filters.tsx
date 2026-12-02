@@ -94,11 +94,14 @@ export function LibraryFilterBar({
   folders,
   categories,
   tags,
+  path = "/",
 }: {
   params: FilterParams;
   folders: FolderNode[];
   categories: CategoryOption[];
   tags: TagOption[];
+  /** The library's page: "/", or a workspace's. */
+  path?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -111,7 +114,7 @@ export function LibraryFilterBar({
   const go = (next: FilterParams) => {
     startTransition(() => {
       setCurrent(next);
-      router.push(libraryHref(next), { scroll: false });
+      router.push(libraryHref(next, path), { scroll: false });
     });
   };
   const apply = (

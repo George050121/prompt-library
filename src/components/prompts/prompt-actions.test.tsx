@@ -9,6 +9,7 @@ import {
   recordPromptCopyAction,
   restorePromptAction,
 } from "@/lib/prompts/actions";
+import { ownLibrary } from "@/test/libraries";
 
 import { PromptActions } from "./prompt-actions";
 
@@ -35,6 +36,7 @@ const prompt = {
   id: "p1",
   title: "Follow-up email",
   body: "Write a follow-up email to {{name}}.",
+  workspaceId: null,
   folder: { id: "emails", name: "Emails" },
 };
 
@@ -53,7 +55,7 @@ describe("PromptActions", () => {
     const user = userEvent.setup();
     render(
       <>
-        <PromptActions prompt={prompt} folders={folders} />
+        <PromptActions prompt={prompt} libraries={[ownLibrary(folders)]} />
         <Toaster />
       </>,
     );
@@ -62,7 +64,7 @@ describe("PromptActions", () => {
   }
 
   it("links Edit to the edit page", () => {
-    render(<PromptActions prompt={prompt} folders={folders} />);
+    render(<PromptActions prompt={prompt} libraries={[ownLibrary(folders)]} />);
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
       "href",
       "/prompts/p1/edit",
@@ -71,7 +73,7 @@ describe("PromptActions", () => {
 
   it("opens the editor with E, and fills in and copies with C", async () => {
     const user = userEvent.setup();
-    render(<PromptActions prompt={prompt} folders={folders} />);
+    render(<PromptActions prompt={prompt} libraries={[ownLibrary(folders)]} />);
 
     await user.keyboard("e");
     expect(push).toHaveBeenCalledWith("/prompts/p1/edit");
@@ -94,11 +96,9 @@ describe("PromptActions", () => {
     ).toHaveAttribute("href", "/prompts/p1/history");
   });
 
-  it("opens Move to folder with the prompt's current folder marked", async () => {
+  it("opens Move to… with the prompt's current folder marked", async () => {
     const { user, menu } = await openMenu();
-    await user.click(
-      within(menu).getByRole("menuitem", { name: "Move to folder…" }),
-    );
+    await user.click(within(menu).getByRole("menuitem", { name: "Move to…" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Move “Follow-up email” to…",

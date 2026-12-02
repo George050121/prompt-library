@@ -12,6 +12,7 @@ import {
   ownLibrary,
   visibleTo,
 } from "@/lib/library/scope";
+import type { WorkspaceRef } from "@/lib/library/types";
 
 import { DEFAULT_CATEGORIES } from "./defaults";
 import type { CreateCategoryInput, UpdateCategoryInput } from "./schemas";
@@ -136,14 +137,17 @@ export async function listCategories(
   }));
 }
 
-/** A category the user can see, or null. */
+/** A category the user can see, with the workspace it's in, or null. */
 export async function getCategory(
   userId: string,
   id: string,
-): Promise<CategoryDTO | null> {
+): Promise<(CategoryDTO & { workspace: WorkspaceRef | null }) | null> {
   return prisma.category.findFirst({
     where: { id, ...visibleTo(userId) },
-    select: categorySelect,
+    select: {
+      ...categorySelect,
+      workspace: { select: { id: true, name: true } },
+    },
   });
 }
 

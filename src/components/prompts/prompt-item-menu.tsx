@@ -11,7 +11,7 @@ import {
   DropdownMenuLinkItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { FolderOption } from "@/lib/folder-tree";
+import type { LibraryChoice } from "@/lib/library/types";
 import type { PromptDTO } from "@/lib/prompts/service";
 
 import { MoveToFolderDialog } from "./move-to-folder-dialog";
@@ -19,10 +19,11 @@ import { MoveToFolderDialog } from "./move-to-folder-dialog";
 /** The "…" menu on a prompt in the library grid and list. */
 export function PromptItemMenu({
   prompt,
-  folders,
+  libraries,
 }: {
-  prompt: Pick<PromptDTO, "id" | "title" | "folder">;
-  folders: FolderOption[];
+  prompt: Pick<PromptDTO, "id" | "title" | "workspaceId" | "folder">;
+  /** Where it can be moved to. */
+  libraries: LibraryChoice[];
 }) {
   const [moving, setMoving] = useState(false);
 
@@ -61,10 +62,11 @@ export function PromptItemMenu({
           {
             id: prompt.id,
             title: prompt.title,
+            workspaceId: prompt.workspaceId,
             folderId: prompt.folder?.id ?? null,
           },
         ]}
-        folders={folders}
+        libraries={libraries}
       />
     </>
   );

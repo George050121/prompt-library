@@ -54,10 +54,10 @@ const OFFLINE = "Check your connection and try again.";
 const rowClass =
   "group/category flex min-h-8 items-center gap-0.5 rounded-md pr-1 pl-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground";
 
-const colorName = (color: string) =>
+export const colorName = (color: string) =>
   color.charAt(0).toUpperCase() + color.slice(1);
 
-function failureMessage(failure: ActionFailure, task: string): string {
+export function failureMessage(failure: ActionFailure, task: string): string {
   if (failure.error === "not_found") {
     return "This category no longer exists. It may have been deleted.";
   }
@@ -70,7 +70,7 @@ function categoryIdFrom(pathname: string | null): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
-function ColorDot({ color }: { color: string }) {
+export function ColorDot({ color }: { color: string }) {
   return (
     <span
       className={cn("size-2.5 shrink-0 rounded-full", categoryStyle(color).dot)}
@@ -327,7 +327,7 @@ function CategoryItem({
 }
 
 /** Asks before deleting a category, saying how many prompts lose it. */
-function DeleteCategoryDialog({
+export function DeleteCategoryDialog({
   category,
   open,
   onOpenChange,

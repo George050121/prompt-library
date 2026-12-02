@@ -80,6 +80,11 @@ type PromptFormProps = {
       initialValues?: undefined;
       /** The folder a new prompt starts in, such as the one it was created from. */
       defaultFolderId?: string;
+      /**
+       * The workspace a new prompt goes in, or none for the user's own
+       * library. `options` are that library's.
+       */
+      workspaceId?: string;
       aiReady?: undefined;
       suggestion?: undefined;
     }
@@ -87,6 +92,7 @@ type PromptFormProps = {
       promptId: string;
       initialValues: PromptFormValues;
       defaultFolderId?: undefined;
+      workspaceId?: undefined;
       /** Whether the AI features are set up, for the Optimize button. */
       aiReady?: boolean;
       /**
@@ -111,6 +117,7 @@ export function PromptForm({
   promptId,
   initialValues,
   defaultFolderId,
+  workspaceId,
   aiReady = false,
   suggestion,
 }: PromptFormProps) {
@@ -181,7 +188,7 @@ export function PromptForm({
           ...toUpdateInput(initial, values),
           ...(suggestion && { optimizationId: suggestion.id }),
         }
-      : toCreateInput(values);
+      : { ...toCreateInput(values), ...(workspaceId && { workspaceId }) };
     const parsed = (isEdit ? updatePromptSchema : createPromptSchema).safeParse(
       input,
     );

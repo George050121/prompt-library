@@ -19,17 +19,20 @@ export async function getMyPrompt(id: string) {
 }
 
 /**
- * A page of the signed-in user's prompts. Accepts raw values (for example from
- * URL search params) and validates them; invalid values fall back to defaults.
+ * A page of the signed-in user's prompts, in their own library or a
+ * workspace's, or with `everywhere`, in every library they can see. Accepts
+ * raw values (for example from URL search params) and validates them;
+ * invalid values fall back to defaults.
  */
 export async function listMyPrompts(
   input: ListPromptsInput = {},
   workspaceId: string | null = null,
+  options: { everywhere?: boolean } = {},
 ) {
   const { id: userId } = await requireUser();
   const parsed = listPromptsSchema.safeParse(input);
   const params = parsed.success ? parsed.data : listPromptsSchema.parse({});
-  return service.listPrompts(userId, params, workspaceId);
+  return service.listPrompts(userId, params, workspaceId, options);
 }
 
 /**

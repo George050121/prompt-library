@@ -7,33 +7,42 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { useShortcut } from "@/hooks/use-shortcut";
+import { isLibraryPath } from "@/lib/library/paths";
 import { MAX_SEARCH_LENGTH, normalizeSearch } from "@/lib/search";
 
 /** How long typing has to pause before the results update. */
 export const SEARCH_DELAY_MS = 300;
 
 /**
- * The library's URL for a search, on its first page. Pass the library's
+ * A library's URL for a search, on its first page: the user's own (`/`,
+ * which searches their workspaces too), or a workspace's. Pass the library's
  * current query to keep its filters and view.
  */
-export function searchHref(search: string, current?: URLSearchParams): string {
+export function searchHref(
+  search: string,
+  current?: URLSearchParams,
+  path = "/",
+): string {
   const params = new URLSearchParams();
   if (search) params.set("q", search);
   for (const [key, value] of current ?? new URLSearchParams()) {
     if (key !== "q" && key !== "page") params.append(key, value);
   }
   const query = params.toString();
-  return query ? `/?${query}` : "/";
+  return query ? `${path}?${query}` : path;
 }
 
-/** The library's search in a URL; other pages have none. */
+/** A library's search in a URL; other pages have none. */
 const searchIn = (pathname: string, query: URLSearchParams) =>
-  pathname === "/" ? (normalizeSearch(query.get("q") ?? undefined) ?? "") : "";
+  isLibraryPath(pathname)
+    ? (normalizeSearch(query.get("q") ?? undefined) ?? "")
+    : "";
 
 /**
- * The top bar's search box. Typing searches the library (`/?q=`) once it
- * pauses, or at once with Enter, keeping the library's filters. From any other
- * page it opens the library with the results.
+ * The top bar's search box. Typing searches the library once it pauses, or
+ * at once with Enter, keeping the library's filters: a workspace's on its
+ * page, and otherwise everything (`/?q=`), the user's own prompts and their
+ * workspaces'. From any other page it opens All prompts with the results.
  */
 export function SearchBox() {
   const router = useRouter();
@@ -70,11 +79,12 @@ export function SearchBox() {
     timer.current = undefined;
     const next = normalizeSearch(text) ?? "";
     // The URL now, which may have changed since the typing started.
-    const onLibrary = window.location.pathname === "/";
+    const path = window.location.pathname;
+    const onLibrary = isLibraryPath(path);
     const query = new URLSearchParams(window.location.search);
-    const current = searchIn(window.location.pathname, query);
+    const current = searchIn(path, query);
     if (next === current) return;
-    const href = searchHref(next, onLibrary ? query : undefined);
+    const href = onLibrary ? searchHref(next, query, path) : searchHref(next);
     setSent(next);
     startTransition(() => {
       // Starting a search adds to the history, so Back goes to before it.

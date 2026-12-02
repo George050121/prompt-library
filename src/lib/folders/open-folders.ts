@@ -28,8 +28,32 @@ export function serializeOpenFolders(ids: Iterable<string>): string {
   return value;
 }
 
+/**
+ * The open folders with one tree's replaced. The sidebar has a tree for each
+ * library, and each saves its own: `forget` are the folders that tree has a
+ * say over (its own, and ones it had open that are gone), and `open` are the
+ * ones open in it now. Other trees' folders are kept as they are.
+ */
+export function replaceOpenFolders(
+  saved: string[],
+  forget: Iterable<string>,
+  open: Iterable<string>,
+): string[] {
+  const gone = new Set(forget);
+  return [...saved.filter((id) => !gone.has(id)), ...open];
+}
+
 /** Saves the open folders in the cookie, for a year. Browser only. */
 export function saveOpenFolders(ids: Iterable<string>) {
   const maxAge = 60 * 60 * 24 * 365;
   document.cookie = `${OPEN_FOLDERS_COOKIE}=${serializeOpenFolders(ids)}; path=/; max-age=${maxAge}; samesite=lax`;
+}
+
+/** The open folders saved in the cookie now. Browser only. */
+export function readOpenFolders(): string[] {
+  const prefix = `${OPEN_FOLDERS_COOKIE}=`;
+  const entry = document.cookie
+    .split("; ")
+    .find((cookie) => cookie.startsWith(prefix));
+  return parseOpenFolders(entry?.slice(prefix.length));
 }

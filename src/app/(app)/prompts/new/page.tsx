@@ -6,18 +6,39 @@ import { Suspense } from "react";
 import { PromptForm } from "@/components/prompts/prompt-form";
 import { PromptFormSkeleton } from "@/components/prompts/prompt-form-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getMyFolder } from "@/lib/folders/queries";
+import { libraryPath } from "@/lib/library/paths";
+import { getMyLibraries } from "@/lib/library/queries";
 import { getMyPromptFormOptions } from "@/lib/prompts/queries";
 
 export const metadata: Metadata = { title: "New prompt" };
 
 type SearchParams = PageProps<"/prompts/new">["searchParams"];
 
-// `?folder=` is the folder the prompt was started from: the form starts with
-// it selected, and Back and Cancel return to it.
-async function folderParam(searchParams: SearchParams) {
-  const value = (await searchParams).folder;
-  return (Array.isArray(value) ? value[0] : value) || undefined;
+const first = (value: string | string[] | undefined) =>
+  (Array.isArray(value) ? value[0] : value) || undefined;
+
+/**
+ * Where a new prompt goes. `?folder=` is the folder it was started from: the
+ * form starts with it selected, and Back and Cancel return to it. Its
+ * library is the prompt's. Otherwise `?workspace=` is the workspace it was
+ * started from, or it goes in the user's own library.
+ */
+async function newPromptPlace(searchParams: SearchParams) {
+  const [query, libraries] = await Promise.all([
+    searchParams,
+    getMyLibraries(),
+  ]);
+  const folderId = first(query.folder);
+  const workspaceId = first(query.workspace);
+  const library =
+    (folderId &&
+      libraries.find((choice) =>
+        choice.folders.some((folder) => folder.id === folderId),
+      )) ||
+    libraries.find((choice) => choice.workspaceId === workspaceId) ||
+    libraries[0]!;
+  const folder = library.folders.find((option) => option.id === folderId);
+  return { library, folder };
 }
 
 export default function NewPromptPage({
@@ -31,6 +52,9 @@ export default function NewPromptPage({
           <BackLink searchParams={searchParams} />
         </Suspense>
         <h1 className="text-2xl font-semibold tracking-tight">New prompt</h1>
+        <Suspense fallback={null}>
+          <SharedNote searchParams={searchParams} />
+        </Suspense>
       </div>
       <Suspense fallback={<PromptFormSkeleton />}>
         <NewPromptForm searchParams={searchParams} />
@@ -40,33 +64,51 @@ export default function NewPromptPage({
 }
 
 async function BackLink({ searchParams }: { searchParams: SearchParams }) {
-  const folderId = await folderParam(searchParams);
-  const folder = folderId ? await getMyFolder(folderId) : null;
+  const { library, folder } = await newPromptPlace(searchParams);
+  const href = folder
+    ? `/folders/${folder.id}`
+    : libraryPath(library.workspaceId);
+  const label = folder
+    ? (folder.path.split(" / ").at(-1) ?? folder.path)
+    : library.workspaceId === null
+      ? "All prompts"
+      : library.name;
   return (
     <Link
-      href={folder ? `/folders/${folder.id}` : "/"}
+      href={href}
       className="inline-flex w-fit max-w-full items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
     >
       <ArrowLeft className="size-4 shrink-0" aria-hidden />
-      <span className="truncate">{folder ? folder.name : "All prompts"}</span>
+      <span className="truncate">{label}</span>
     </Link>
   );
 }
 
-async function NewPromptForm({ searchParams }: { searchParams: SearchParams }) {
-  const [folderId, options] = await Promise.all([
-    folderParam(searchParams),
-    getMyPromptFormOptions(),
-  ]);
-  // Only one of the user's own folders.
-  const folder = options.folders.find((option) => option.id === folderId);
+/** For a prompt in a workspace: who will see it. */
+async function SharedNote({ searchParams }: { searchParams: SearchParams }) {
+  const { library } = await newPromptPlace(searchParams);
+  if (library.workspaceId === null) return null;
   return (
-    // A new key for a different folder starts a fresh form.
+    <p className="text-sm text-muted-foreground">
+      In {library.name}: everyone there can see, change and use it.
+    </p>
+  );
+}
+
+async function NewPromptForm({ searchParams }: { searchParams: SearchParams }) {
+  const { library, folder } = await newPromptPlace(searchParams);
+  const options = await getMyPromptFormOptions(library.workspaceId);
+  const back = folder
+    ? `/folders/${folder.id}`
+    : libraryPath(library.workspaceId);
+  return (
+    // A new key for a different folder or library starts a fresh form.
     <PromptForm
-      key={folder?.id ?? "no-folder"}
+      key={`${library.workspaceId ?? "own"} ${folder?.id ?? "no-folder"}`}
       options={options}
-      cancelHref={folder ? `/folders/${folder.id}` : "/"}
+      cancelHref={back}
       defaultFolderId={folder?.id}
+      workspaceId={library.workspaceId ?? undefined}
     />
   );
 }

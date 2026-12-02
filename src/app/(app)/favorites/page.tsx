@@ -18,7 +18,8 @@ export default function FavoritesPage({
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Favorites</h1>
         <p className="text-sm text-muted-foreground">
-          The prompts you use most, one click away.
+          The prompts you use most, one click away, from your library and your
+          workspaces.
         </p>
       </div>
       {/* Reads the session and the URL, so it streams in behind a Suspense boundary. */}
@@ -35,6 +36,8 @@ async function FavoritePrompts({
   return (
     <PromptLibrary
       params={{ ...parseLibraryParams(await searchParams), subfolders: false }}
+      // Favorites are personal, wherever the prompts are.
+      everywhere
       favoritesOnly
       path="/favorites"
       empty={

@@ -9,6 +9,7 @@ import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
 import { Skeleton } from "@/components/ui/skeleton";
 import { parseLibraryParams } from "@/lib/library-params";
+import { libraryPath } from "@/lib/library/paths";
 import { getMyTag } from "@/lib/tags/queries";
 
 export const metadata: Metadata = { title: "Tag" };
@@ -44,10 +45,34 @@ async function TagContents({ params, searchParams }: PageProps<"/tags/[id]">) {
     <>
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">
-          Tag ·{" "}
-          <Link href="/tags" className="hover:text-foreground hover:underline">
-            Manage tags
-          </Link>
+          {tag.workspace ? (
+            <>
+              Tag in{" "}
+              <Link
+                href={libraryPath(tag.workspace.id)}
+                className="hover:text-foreground hover:underline"
+              >
+                {tag.workspace.name}
+              </Link>{" "}
+              ·{" "}
+              <Link
+                href={`/workspaces/${tag.workspace.id}/categories`}
+                className="hover:text-foreground hover:underline"
+              >
+                Manage tags
+              </Link>
+            </>
+          ) : (
+            <>
+              Tag ·{" "}
+              <Link
+                href="/tags"
+                className="hover:text-foreground hover:underline"
+              >
+                Manage tags
+              </Link>
+            </>
+          )}
         </p>
         <h1 className="text-2xl font-semibold tracking-tight break-words">
           #{tag.name}
@@ -59,6 +84,7 @@ async function TagContents({ params, searchParams }: PageProps<"/tags/[id]">) {
           ...parseLibraryParams(await searchParams),
           subfolders: false,
         }}
+        workspaceId={tag.workspace?.id ?? null}
         tagIds={[tag.id]}
         path={`/tags/${tag.id}`}
         empty={

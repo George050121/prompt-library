@@ -19,10 +19,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CLAUDE_ERROR_MESSAGES, isClaudeSetUp } from "@/lib/ai/claude";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import { getMyOptimizationHistory } from "@/lib/optimizations/queries";
-import {
-  getMyPromptDetails,
-  getMyPromptFormOptions,
-} from "@/lib/prompts/queries";
+import { libraryPath } from "@/lib/library/paths";
+import { getMyLibraries } from "@/lib/library/queries";
+import { getMyPromptDetails } from "@/lib/prompts/queries";
 
 export const metadata: Metadata = { title: "Prompt" };
 
@@ -44,9 +43,9 @@ async function PromptDetails({
   params,
 }: Pick<PageProps<"/prompts/[id]">, "params">) {
   const { id } = await params;
-  const [details, options, optimizations] = await Promise.all([
+  const [details, libraries, optimizations] = await Promise.all([
     getMyPromptDetails(id),
-    getMyPromptFormOptions(),
+    getMyLibraries(),
     getMyOptimizationHistory(id, { limit: RECENT_OPTIMIZATIONS }),
   ]);
   if (!details) notFound();
@@ -56,7 +55,7 @@ async function PromptDetails({
 
   return (
     <>
-      <FolderBreadcrumb trail={folderTrail} />
+      <FolderBreadcrumb trail={folderTrail} workspace={prompt.workspace} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <article className="min-w-0 space-y-5">
@@ -73,9 +72,10 @@ async function PromptDetails({
                   id: prompt.id,
                   title: prompt.title,
                   body: prompt.body,
+                  workspaceId: prompt.workspaceId,
                   folder: prompt.folder,
                 }}
-                folders={options.folders}
+                libraries={libraries}
               />
             </div>
             {prompt.description ? (
@@ -133,6 +133,23 @@ async function PromptDetails({
               Details
             </h2>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              {/* Shared prompts say where, and so who can see them. */}
+              {prompt.workspace ? (
+                <>
+                  <dt className="text-muted-foreground">Workspace</dt>
+                  <dd className="break-words">
+                    <Link
+                      href={libraryPath(prompt.workspace.id)}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      {prompt.workspace.name}
+                    </Link>
+                    <span className="block text-xs text-muted-foreground">
+                      Everyone in it can see and change this prompt
+                    </span>
+                  </dd>
+                </>
+              ) : null}
               <dt className="text-muted-foreground">Folder</dt>
               <dd className="break-words">
                 {folderTrail.length > 0
@@ -220,10 +237,6 @@ async function PromptDetails({
   );
 }
 
-/**
- * All prompts › Work › Emails. Folder pages come in PRO-19, so for now only
- * "All prompts" is a link.
- */
 function PromptSkeleton() {
   return (
     <div

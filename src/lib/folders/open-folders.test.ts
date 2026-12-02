@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { parseOpenFolders, serializeOpenFolders } from "./open-folders";
+import {
+  parseOpenFolders,
+  replaceOpenFolders,
+  serializeOpenFolders,
+} from "./open-folders";
 
 describe("open folders cookie", () => {
   it("round-trips folder IDs", () => {
@@ -28,5 +32,22 @@ describe("open folders cookie", () => {
     const kept = parseOpenFolders(value);
     expect(kept.at(-1)).toBe(ids.at(-1));
     expect(kept).not.toContain(ids[0]);
+  });
+});
+
+describe("replaceOpenFolders", () => {
+  it("replaces one tree's open folders, keeping the others'", () => {
+    // Own folders a and b, and a workspace's x, were open.
+    const saved = ["a", "x", "b"];
+    // The own tree has a, b and c, and now only c is open.
+    expect(replaceOpenFolders(saved, ["a", "b", "c"], ["c"])).toEqual([
+      "x",
+      "c",
+    ]);
+  });
+
+  it("forgets open folders that are gone", () => {
+    // gone was open in this tree and has been deleted since.
+    expect(replaceOpenFolders(["gone", "x"], ["a", "gone"], [])).toEqual(["x"]);
   });
 });

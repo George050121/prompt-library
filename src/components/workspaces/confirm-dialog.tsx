@@ -14,8 +14,9 @@ import {
 } from "@/components/ui/alert-dialog";
 
 /**
- * Asks before a workspace change that's hard to undo, such as removing a
- * member. If it fails, the dialog stays open with the reason.
+ * Asks before a change that's hard to undo, such as removing a member, or
+ * one others will notice, such as sharing a prompt. If it fails, the dialog
+ * stays open with the reason.
  */
 export function ConfirmDialog({
   open,
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   pendingLabel,
+  variant = "destructive",
   onConfirm,
 }: {
   open: boolean;
@@ -34,6 +36,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   /** Its label while it works, such as "Removing…". */
   pendingLabel: string;
+  /** "default" for a change that's easy to undo, such as moving something. */
+  variant?: "default" | "destructive";
   /**
    * Makes the change. Resolves to an error message, or null once it's done;
    * then the dialog closes.
@@ -77,7 +81,7 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={variant}
             onClick={confirm}
             disabled={pending}
           >

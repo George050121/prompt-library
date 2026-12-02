@@ -49,7 +49,7 @@ async function FolderContents({
   const { id } = await params;
   const details = await getMyFolderDetails(id);
   if (!details) notFound();
-  const { folder, trail, ids } = details;
+  const { folder, trail, ids, workspace } = details;
 
   const path = `/folders/${folder.id}`;
   const hasSubfolders = folder.children.length > 0;
@@ -65,7 +65,7 @@ async function FolderContents({
   return (
     <>
       <div className="space-y-2">
-        <FolderBreadcrumb trail={trail} current />
+        <FolderBreadcrumb trail={trail} current workspace={workspace} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight break-words">
             {folder.name}
@@ -87,6 +87,7 @@ async function FolderContents({
 
       <PromptLibrary
         params={libraryParams}
+        workspaceId={workspace?.id ?? null}
         {...(libraryParams.subfolders
           ? { folderIds: ids }
           : { folderId: folder.id })}

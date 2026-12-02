@@ -19,6 +19,7 @@ import {
   visibleTo,
   visibleToSql,
 } from "@/lib/library/scope";
+import type { WorkspaceRef } from "@/lib/library/types";
 import { searchWords } from "@/lib/search";
 import { tagIdsForNames } from "@/lib/tags/service";
 
@@ -69,6 +70,7 @@ function promptInclude(userId: string) {
       select: { tag: { select: { id: true, name: true } } },
       orderBy: { tag: { name: "asc" } },
     },
+    workspace: { select: { id: true, name: true } },
     _count: { select: { versions: true } },
     // Their own star, if they starred it.
     favorites: { where: { userId }, select: { userId: true } },
@@ -84,6 +86,8 @@ export type PromptDTO = {
   id: string;
   /** The workspace it's in, or null for the user's own library. */
   workspaceId: string | null;
+  /** The same workspace, with its name to show. */
+  workspace: WorkspaceRef | null;
   title: string;
   body: string;
   description: string | null;
@@ -104,6 +108,7 @@ function toDTO(row: PromptRow): PromptDTO {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
+    workspace: row.workspace,
     title: row.title,
     body: row.body,
     description: row.description,
@@ -836,17 +841,32 @@ export type PromptPage = {
 };
 
 /**
+ * Where a list of prompts looks: in one library, or with `everywhere`, in
+ * every library the user can see. As Prisma `where` and as raw SQL.
+ */
+type ListScope = { where: Prisma.PromptWhereInput; sql: Prisma.Sql };
+
+/**
  * A page of a library's prompts (not in the trash), filtered and sorted, or
  * with a search, the best matches first whatever the sort. The library is
  * the user's own, or a workspace's they're in; otherwise it throws
- * WorkspaceNotFoundError.
+ * WorkspaceNotFoundError. With `everywhere`, it looks in every library the
+ * user can see instead, such as for a search of everything, or their
+ * favorites, wherever those are.
  */
 export async function listPrompts(
   userId: string,
   params: ListPromptsParams,
   workspaceId: string | null = null,
+  { everywhere = false }: { everywhere?: boolean } = {},
 ): Promise<PromptPage> {
-  const library = await libraryFor(userId, workspaceId);
+  let scope: ListScope;
+  if (everywhere) {
+    scope = { where: visibleTo(userId), sql: visibleToSql(userId, "p") };
+  } else {
+    const library = await libraryFor(userId, workspaceId);
+    scope = { where: library, sql: librarySql(library, "p") };
+  }
   const filters: Prisma.PromptWhereInput = {
     ...(params.folderId !== undefined && { folderId: params.folderId }),
     ...(params.folderIds && { folderId: { in: params.folderIds } }),
@@ -857,15 +877,14 @@ export async function listPrompts(
         : { tags: { some: { tagId: { in: params.tagIds } } } })),
     ...(params.favoritesOnly && { favorites: { some: { userId } } }),
   };
+  // In an AND, as both the scope and the filters can be an OR.
   const where: Prisma.PromptWhereInput = {
-    ...library,
-    deletedAt: null,
-    ...filters,
+    AND: [scope.where, { deletedAt: null }, filters],
   };
 
   const words = searchWords(params.search ?? "");
   if (words.length > 0) {
-    return searchPrompts(userId, library, params, words, {
+    return searchPrompts(userId, scope, params, words, {
       where,
       filtered: Object.keys(filters).length > 0,
     });
@@ -944,7 +963,7 @@ function searchQuery(words: string[]): Prisma.Sql {
  */
 async function searchPrompts(
   userId: string,
-  library: Library,
+  scope: ListScope,
   params: ListPromptsParams,
   words: string[],
   { where, filtered }: { where: Prisma.PromptWhereInput; filtered: boolean },
@@ -967,7 +986,7 @@ async function searchPrompts(
 
   const query = searchQuery(words);
   const matching = Prisma.sql`
-    ${librarySql(library, "p")} AND p."deletedAt" IS NULL
+    ${scope.sql} AND p."deletedAt" IS NULL
     AND p."searchVector" @@ query.every_word
     ${ids ? Prisma.sql`AND p."id" = ANY(${ids}::text[])` : Prisma.empty}`;
 
@@ -1001,7 +1020,7 @@ async function searchPrompts(
   if (hits.length === 0) return { ...emptyPage, total };
 
   const rows = await prisma.prompt.findMany({
-    where: { ...library, id: { in: hits.map((hit) => hit.id) } },
+    where: { AND: [scope.where, { id: { in: hits.map((hit) => hit.id) } }] },
     include: promptInclude(userId),
   });
   const byId = new Map(rows.map((row) => [row.id, row]));

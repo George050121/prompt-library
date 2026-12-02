@@ -4,6 +4,7 @@ import {
   excerpt,
   formatCost,
   formatRelativeTime,
+  joinNames,
   modelName,
   pluralize,
 } from "./format";
@@ -80,5 +81,14 @@ describe("formatCost", () => {
     expect(formatCost(0.004)).toBe("less than $0.01");
     expect(formatCost(0.84)).toBe("$0.84");
     expect(formatCost(1234.5)).toBe("$1,234.50");
+  });
+});
+
+describe("joinNames", () => {
+  it("joins names with commas and a last “and”", () => {
+    expect(joinNames([])).toBe("");
+    expect(joinNames(["Ada"])).toBe("Ada");
+    expect(joinNames(["Ada", "Grace"])).toBe("Ada and Grace");
+    expect(joinNames(["Ada", "Grace", "Linus"])).toBe("Ada, Grace and Linus");
   });
 });

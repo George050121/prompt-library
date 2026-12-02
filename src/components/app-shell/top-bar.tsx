@@ -1,8 +1,6 @@
-import { Plus, Search } from "lucide-react";
-import Link from "next/link";
+import { Search } from "lucide-react";
 import { Suspense } from "react";
 
-import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -12,6 +10,7 @@ import { requireUser } from "@/lib/session";
 import { UserMenuBoundary } from "@/components/errors/section-errors";
 import { PaletteButton } from "@/components/shortcuts/palette-button";
 
+import { CurrentNewPromptLink, NewPromptLink } from "./new-prompt-link";
 import { SearchBox } from "./search-box";
 import { UserMenu } from "./user-menu";
 
@@ -58,15 +57,11 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-2">
         <PaletteButton />
-        <Link
-          href="/prompts/new"
-          aria-label="New prompt"
-          aria-keyshortcuts="N"
-          className={buttonVariants()}
-        >
-          <Plus data-icon="inline-start" aria-hidden />
-          <span className="hidden sm:inline">New prompt</span>
-        </Link>
+        {/* In a workspace, it starts a prompt there. That reads the URL, so
+            it renders behind a Suspense boundary. */}
+        <Suspense fallback={<NewPromptLink />}>
+          <CurrentNewPromptLink />
+        </Suspense>
         <UserMenuBoundary>
           <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
             <CurrentUserMenu />
