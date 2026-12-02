@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { CATEGORY_COLORS } from "@/lib/category-colors";
+import { workspaceIdSchema } from "@/lib/library/schemas";
 
 // Validation for category input, shared by the server actions and the
 // sidebar, so both show the same messages.
@@ -27,6 +28,8 @@ export const createCategorySchema = z.object({
   name: categoryNameSchema,
   // Leave out to get a color no other category has yet.
   color: categoryColor.optional(),
+  // A workspace to add it to. Leave out for the user's own categories.
+  workspaceId: workspaceIdSchema,
 });
 
 // Send only what changes: `{ name }` to rename, `{ color }` to recolor.

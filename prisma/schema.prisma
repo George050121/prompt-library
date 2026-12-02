@@ -1,10 +1,14 @@
 // Prisma schema: https://pris.ly/d/prisma-schema
 // The connection URL lives in prisma7.config.ts (read from DATABASE_URL).
 //
-// Ownership rule: every top-level row (Prompt, Folder, Category, Tag, OptimizationRun)
-// has an `ownerId`, and every query must be scoped to the signed-in user.
-// PromptVersion and PromptTag belong to a user through their Prompt.
-// A shared team library (PRO-43) can add a `workspaceId` next to `ownerId` later.
+// Libraries: every Prompt, Folder, Category and Tag is in exactly one library,
+// either someone's own (`ownerId` is set) or a workspace's (`workspaceId` is
+// set). A check constraint in the migrations makes sure exactly one is set.
+// Every query must be scoped to what the signed-in user can see: see
+// src/lib/library/scope.ts. A prompt, its folder, its category and its tags
+// are always in the same library. PromptVersion and PromptTag belong to a
+// library through their Prompt. `createdById` remembers who made a row; it
+// gives no access.
 
 generator client {
   provider = "prisma-client"
@@ -37,14 +41,21 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  sessions         Session[]
-  accounts         Account[]
-  prompts          Prompt[]
-  folders          Folder[]
-  categories       Category[]
-  tags             Tag[]
-  optimizationRuns OptimizationRun[]
-  aiCalls          AiCall[]
+  sessions          Session[]
+  accounts          Account[]
+  // Their own library.
+  prompts           Prompt[]          @relation("PromptOwner")
+  folders           Folder[]          @relation("FolderOwner")
+  categories        Category[]        @relation("CategoryOwner")
+  tags              Tag[]             @relation("TagOwner")
+  // What they created, in any library.
+  createdPrompts    Prompt[]          @relation("PromptCreatedBy")
+  createdFolders    Folder[]          @relation("FolderCreatedBy")
+  createdCategories Category[]        @relation("CategoryCreatedBy")
+  createdTags       Tag[]             @relation("TagCreatedBy")
+  promptFavorites   PromptFavorite[]
+  optimizationRuns  OptimizationRun[]
+  aiCalls           AiCall[]
 
   workspaceMemberships WorkspaceMember[]
   workspaceInvites     WorkspaceInvite[]
@@ -107,13 +118,20 @@ model Verification {
 
 model Prompt {
   id           String                   @id @default(cuid())
-  ownerId      String
+  // The library it's in: exactly one of these is set (see the top of the file).
+  ownerId      String?
+  workspaceId  String?
+  // Who created it. Null if they deleted their account.
+  createdById  String?
   // Current title and body. Every save also writes a PromptVersion snapshot.
   title        String
   body         String
   description  String?
   folderId     String?
   categoryId   String?
+  // No longer used: favorites are per person now, in PromptFavorite. Kept so a
+  // deployment still running the old code keeps working; drop it in a later
+  // migration.
   isFavorite   Boolean                  @default(false)
   usageCount   Int                      @default(0)
   lastUsedAt   DateTime?
@@ -126,16 +144,23 @@ model Prompt {
   // app never writes it. Optional only so Prisma can create prompts without it.
   searchVector Unsupported("tsvector")?
 
-  owner            User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  // Deleting a user deletes their own library. A workspace's prompts stay
+  // when the person who made them goes, and go when the workspace is deleted.
+  owner            User?             @relation("PromptOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  workspace        Workspace?        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy        User?             @relation("PromptCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   // Deleting a folder or category never deletes prompts; they become unfiled or uncategorized.
   folder           Folder?           @relation(fields: [folderId], references: [id], onDelete: SetNull)
   category         Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   versions         PromptVersion[]
   tags             PromptTag[]
+  favorites        PromptFavorite[]
   optimizationRuns OptimizationRun[]
 
-  // Library list: a user's prompts, newest first.
+  // Library list: a library's prompts, newest first.
   @@index([ownerId, updatedAt(sort: Desc)])
+  @@index([workspaceId, updatedAt(sort: Desc)])
+  @@index([createdById])
   @@index([folderId])
   @@index([categoryId])
   // Search.
@@ -169,58 +194,96 @@ model PromptVersion {
   @@unique([promptId, version])
 }
 
+// A prompt someone starred. Favorites are personal: starring a workspace's
+// prompt doesn't star it for anyone else.
+model PromptFavorite {
+  userId    String
+  promptId  String
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt Prompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+
+  @@id([userId, promptId])
+  @@index([promptId])
+}
+
 // ---------------------------------------------------------------------------
 // Organization: folders, categories, tags
 // ---------------------------------------------------------------------------
 
 model Folder {
-  id        String   @id @default(cuid())
-  ownerId   String
-  name      String
+  id          String   @id @default(cuid())
+  // The library it's in: exactly one of these is set. A folder's subfolders
+  // and prompts are always in the same library as the folder.
+  ownerId     String?
+  workspaceId String?
+  createdById String?
+  name        String
   // Null for top-level folders.
-  parentId  String?
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  parentId    String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     User?      @relation("FolderOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?      @relation("FolderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   // NoAction: the app must move or delete child folders before deleting a parent (PRO-17).
-  // It's checked at the end of the statement, so deleting a user still removes every folder.
-  parent   Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: NoAction)
-  children Folder[] @relation("FolderTree")
-  prompts  Prompt[]
+  // It's checked at the end of the statement, so deleting a user or a
+  // workspace still removes every folder.
+  parent    Folder?    @relation("FolderTree", fields: [parentId], references: [id], onDelete: NoAction)
+  children  Folder[]   @relation("FolderTree")
+  prompts   Prompt[]
 
-  // Unique names among siblings. Postgres treats NULL parents as distinct, so
-  // top-level names are enforced by a partial index in the migration SQL.
+  // Unique names among siblings, per library. Postgres treats NULL parents as
+  // distinct, so top-level names are enforced by partial indexes in the
+  // migration SQL.
   @@unique([ownerId, parentId, name])
+  @@unique([workspaceId, parentId, name])
+  @@index([createdById])
 }
 
 model Category {
-  id        String   @id @default(cuid())
-  ownerId   String
-  name      String
+  id          String   @id @default(cuid())
+  // The library it's in: exactly one of these is set.
+  ownerId     String?
+  workspaceId String?
+  createdById String?
+  name        String
   // A palette token such as "blue" or "amber". The UI maps it to light and dark theme colors.
-  color     String   @default("gray")
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  color       String   @default("gray")
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  owner   User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  prompts Prompt[]
+  owner     User?      @relation("CategoryOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?      @relation("CategoryCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  prompts   Prompt[]
 
   @@unique([ownerId, name])
+  @@unique([workspaceId, name])
+  @@index([createdById])
 }
 
 model Tag {
-  id        String   @id @default(cuid())
-  ownerId   String
-  name      String
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  // The library it's in: exactly one of these is set.
+  ownerId     String?
+  workspaceId String?
+  createdById String?
+  name        String
+  createdAt   DateTime @default(now())
 
-  owner   User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  prompts PromptTag[]
+  owner     User?       @relation("TagOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  workspace Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?       @relation("TagCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  prompts   PromptTag[]
 
   @@unique([ownerId, name])
+  @@unique([workspaceId, name])
+  @@index([createdById])
 }
 
 model PromptTag {
@@ -248,6 +311,7 @@ enum OptimizationStatus {
 
 model OptimizationRun {
   id              String             @id @default(cuid())
+  // Who ran it. Anyone who can see the prompt can see its runs.
   ownerId         String
   promptId        String
   // The version that was optimized.
@@ -312,8 +376,9 @@ model AiCall {
 //
 // A workspace has members, each an admin or a member. Admins invite people
 // with links, change roles, remove members, and rename or delete it. Every
-// workspace keeps at least one admin. Prompts and folders in workspaces come
-// in PRO-50; deleting a workspace will delete them with it.
+// workspace keeps at least one admin. A workspace has its own library of
+// prompts, folders, categories and tags, which every member can see and
+// change; deleting the workspace deletes them with it.
 //
 // Check membership with requireMembership() in src/lib/workspaces/service.ts.
 // To someone who isn't a member, a workspace doesn't exist.
@@ -329,8 +394,12 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members WorkspaceMember[]
-  invites WorkspaceInvite[]
+  members    WorkspaceMember[]
+  invites    WorkspaceInvite[]
+  prompts    Prompt[]
+  folders    Folder[]
+  categories Category[]
+  tags       Tag[]
 }
 
 model WorkspaceMember {

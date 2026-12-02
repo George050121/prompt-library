@@ -27,7 +27,7 @@ export async function optimizePromptAction(
   promptId: string,
   input: unknown = {},
 ): Promise<OptimizeActionResult> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = optimizeInputSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -37,7 +37,7 @@ export async function optimizePromptAction(
     };
   }
   try {
-    return await service.optimizePromptVersion(ownerId, promptId, parsed.data);
+    return await service.optimizePromptVersion(userId, promptId, parsed.data);
   } catch (error) {
     if (error instanceof PromptNotFoundError) {
       return { ok: false, error: "not_found" };
@@ -55,8 +55,8 @@ export async function acceptOptimizationAction(
   promptId: string,
   runId: string,
 ): Promise<AcceptOutcome> {
-  const { id: ownerId } = await requireUser();
-  const result = await service.acceptOptimization(ownerId, promptId, runId);
+  const { id: userId } = await requireUser();
+  const result = await service.acceptOptimization(userId, promptId, runId);
   if (result.ok) refresh();
   return result;
 }
@@ -66,8 +66,8 @@ export async function discardOptimizationAction(
   promptId: string,
   runId: string,
 ): Promise<DiscardOutcome> {
-  const { id: ownerId } = await requireUser();
-  const result = await service.discardOptimization(ownerId, promptId, runId);
+  const { id: userId } = await requireUser();
+  const result = await service.discardOptimization(userId, promptId, runId);
   if (result.ok) refresh();
   return result;
 }

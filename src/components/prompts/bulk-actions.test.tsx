@@ -38,6 +38,7 @@ const now = new Date("2026-11-22T12:00:00Z");
 
 const prompt = (id: string, title: string): PromptDTO => ({
   id,
+  workspaceId: null,
   title,
   body: `${title} text`,
   description: null,

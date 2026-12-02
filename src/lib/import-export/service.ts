@@ -10,6 +10,14 @@ import {
   folderOptions,
   type FolderRow,
 } from "@/lib/folder-tree";
+import {
+  type Library,
+  libraryFor,
+  libraryOf,
+  librarySelect,
+  lockLibraries,
+  visibleTo,
+} from "@/lib/library/scope";
 import { PROMPT_LIMITS } from "@/lib/prompts/schemas";
 import { addVersion } from "@/lib/prompts/service";
 
@@ -29,7 +37,9 @@ import {
 } from "./format";
 
 // Exporting a library to a file and importing one. Like the other services,
-// every function takes the owner's user ID and only touches that user's rows.
+// every function takes the signed-in user's ID and only touches a library
+// they can see: their own, or a workspace's they're in (see
+// src/lib/library/scope.ts). Favorites in a file are the user's own.
 
 type Db = Prisma.TransactionClient;
 
@@ -61,25 +71,41 @@ const folderSelect = {
 } satisfies Prisma.FolderSelect;
 
 /**
- * The owner's library as a file: every folder, category and tag, and every
- * prompt not in the trash. With `folderId`, only that folder and its
- * subfolders, with the categories and tags their prompts use; their paths
- * then start at that folder. Null if the folder doesn't exist.
+ * A library as a file: every folder, category and tag, and every prompt not
+ * in the trash. The library is the user's own, or the workspace's that
+ * `workspaceId` names (throws WorkspaceNotFoundError if they aren't in it).
+ * With `folderId`, only that folder and its subfolders, in whichever library
+ * it's in, with the categories and tags their prompts use; their paths then
+ * start at that folder. Null if the user can't see the folder.
  */
 export async function exportLibrary(
-  ownerId: string,
-  { folderId }: { folderId?: string } = {},
+  userId: string,
+  {
+    folderId,
+    workspaceId = null,
+  }: { folderId?: string; workspaceId?: string | null } = {},
   now = new Date(),
 ): Promise<LibraryFile | null> {
+  let library: Library;
+  if (folderId === undefined) {
+    library = await libraryFor(userId, workspaceId);
+  } else {
+    const folder = await prisma.folder.findFirst({
+      where: { id: folderId, ...visibleTo(userId) },
+      select: librarySelect,
+    });
+    if (!folder) return null;
+    library = libraryOf(folder);
+  }
   const [folders, categories, tags] = await Promise.all([
-    prisma.folder.findMany({ where: { ownerId }, select: folderSelect }),
+    prisma.folder.findMany({ where: library, select: folderSelect }),
     prisma.category.findMany({
-      where: { ownerId },
+      where: library,
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       select: { name: true, color: true },
     }),
     prisma.tag.findMany({
-      where: { ownerId },
+      where: library,
       orderBy: { name: "asc" },
       select: { name: true },
     }),
@@ -99,7 +125,7 @@ export async function exportLibrary(
 
   const rows = await prisma.prompt.findMany({
     where: {
-      ownerId,
+      ...library,
       deletedAt: null,
       ...(included ? { folderId: { in: [...included] } } : {}),
     },
@@ -109,7 +135,7 @@ export async function exportLibrary(
       body: true,
       description: true,
       folderId: true,
-      isFavorite: true,
+      favorites: { where: { userId }, select: { userId: true } },
       createdAt: true,
       updatedAt: true,
       category: { select: { name: true } },
@@ -126,7 +152,7 @@ export async function exportLibrary(
     folder: pathOf(row.folderId),
     category: row.category?.name ?? null,
     tags: row.tags.map(({ tag }) => tag.name),
-    isFavorite: row.isFavorite,
+    isFavorite: row.favorites.length > 0,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }));
@@ -163,7 +189,8 @@ type ExistingPrompt = {
   updatedAt: Date;
 };
 
-type Library = {
+/** What a library has, for planning an import. */
+type Contents = {
   folders: FolderRow[];
   categories: { id: string; name: string; color: string; sortOrder: number }[];
   tags: { id: string; name: string }[];
@@ -171,21 +198,21 @@ type Library = {
 };
 
 // One query at a time: in a transaction they share a connection.
-async function loadLibrary(db: Db, ownerId: string): Promise<Library> {
+async function loadLibrary(db: Db, library: Library): Promise<Contents> {
   const folders = await db.folder.findMany({
-    where: { ownerId },
+    where: library,
     select: folderSelect,
   });
   const categories = await db.category.findMany({
-    where: { ownerId },
+    where: library,
     select: { id: true, name: true, color: true, sortOrder: true },
   });
   const tags = await db.tag.findMany({
-    where: { ownerId },
+    where: library,
     select: { id: true, name: true },
   });
   const prompts = await db.prompt.findMany({
-    where: { ownerId, deletedAt: null },
+    where: { ...library, deletedAt: null },
     select: { id: true, title: true, folderId: true, updatedAt: true },
   });
   return { folders, categories, tags, prompts };
@@ -208,7 +235,7 @@ type Plan = {
   duplicates: Map<number, ExistingPrompt>;
 };
 
-function plan(library: Library, bundle: ImportBundle): Plan {
+function plan(library: Contents, bundle: ImportBundle): Plan {
   const paths = folderPaths(library.folders);
   const folderIds = new Map(
     [...paths].map(([id, path]) => [folderPathKey(path), id]),
@@ -285,12 +312,18 @@ function plan(library: Library, bundle: ImportBundle): Plan {
   };
 }
 
-/** What importing would do, without changing anything. */
+/**
+ * What importing into a library would do, without changing anything. The
+ * library is the user's own, or a workspace's they're in; otherwise it
+ * throws WorkspaceNotFoundError.
+ */
 export async function previewImport(
-  ownerId: string,
+  userId: string,
   bundle: ImportBundle,
+  workspaceId: string | null = null,
 ): Promise<ImportPreview> {
-  const result = plan(await loadLibrary(prisma, ownerId), bundle);
+  const library = await libraryFor(userId, workspaceId);
+  const result = plan(await loadLibrary(prisma, library), bundle);
   return {
     duplicates: [...result.duplicates].map(([index, prompt]) => ({
       index,
@@ -311,11 +344,12 @@ function pastDate(value: string | undefined, now: Date): Date | undefined {
 
 /**
  * Replaces a prompt's text and the details the import gives. Saves a version
- * if the title or text change, as the editor does. Returns whether anything
- * changed.
+ * if the title or text change, as the editor does. A favorite in the file is
+ * `userId`'s own. Returns whether anything changed.
  */
 async function replacePrompt(
   tx: Db,
+  userId: string,
   id: string,
   prompt: ImportPrompt,
   refs: { categoryId?: string | null; tagIds?: string[] },
@@ -328,7 +362,7 @@ async function replacePrompt(
       body: true,
       description: true,
       categoryId: true,
-      isFavorite: true,
+      favorites: { where: { userId }, select: { userId: true } },
       tags: { select: { tagId: true } },
     },
   });
@@ -342,18 +376,17 @@ async function replacePrompt(
   if (refs.categoryId !== undefined && refs.categoryId !== current.categoryId) {
     data.categoryId = refs.categoryId;
   }
-  if (
+  const favoriteChanged =
     prompt.isFavorite !== undefined &&
-    prompt.isFavorite !== current.isFavorite
-  ) {
-    data.isFavorite = prompt.isFavorite;
-  }
+    prompt.isFavorite !== current.favorites.length > 0;
   const had = new Set(current.tags.map((tag) => tag.tagId));
   const tagsChanged =
     refs.tagIds !== undefined &&
     (refs.tagIds.length !== had.size ||
       refs.tagIds.some((tagId) => !had.has(tagId)));
-  if (Object.keys(data).length === 0 && !tagsChanged) return false;
+  if (Object.keys(data).length === 0 && !tagsChanged && !favoriteChanged) {
+    return false;
+  }
 
   if (data.title !== undefined || data.body !== undefined) {
     await addVersion(tx, id, {
@@ -362,6 +395,13 @@ async function replacePrompt(
       source: "MANUAL",
       note: IMPORT_NOTE,
     });
+  }
+  if (favoriteChanged) {
+    if (prompt.isFavorite) {
+      await tx.promptFavorite.create({ data: { userId, promptId: id } });
+    } else {
+      await tx.promptFavorite.deleteMany({ where: { userId, promptId: id } });
+    }
   }
   if (tagsChanged) {
     await tx.promptTag.deleteMany({ where: { promptId: id } });
@@ -378,21 +418,25 @@ async function replacePrompt(
  * Folders, categories and tags the library has already are used, matched by
  * name without case. A prompt whose title is already in its folder is
  * skipped, imported with a number added, or replaces that prompt. New
- * prompts keep the dates the file gives. All or nothing.
+ * prompts keep the dates the file gives. All or nothing. The library is the
+ * user's own, or a workspace's they're in; otherwise it throws
+ * WorkspaceNotFoundError.
  */
 export async function importLibrary(
-  ownerId: string,
+  userId: string,
   bundle: ImportBundle,
   duplicates: DuplicateOption,
   now = new Date(),
+  workspaceId: string | null = null,
 ): Promise<ImportResult> {
   return prisma.$transaction(
     async (tx) => {
+      const target = await libraryFor(userId, workspaceId, tx);
       // The same locks the folder and category services take, so their
       // checks for names that are free still hold.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`folders:${ownerId}`}, 0))`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`categories:${ownerId}`}, 0))`;
-      const library = await loadLibrary(tx, ownerId);
+      await lockLibraries(tx, "folders", target);
+      await lockLibraries(tx, "categories", target);
+      const library = await loadLibrary(tx, target);
       const result = plan(library, bundle);
 
       const folderIds = new Map(result.folderIds);
@@ -411,7 +455,13 @@ export async function importLibrary(
         const sortOrder = (lastOrder.get(parentId) ?? -1) + 1;
         lastOrder.set(parentId, sortOrder);
         const { id } = await tx.folder.create({
-          data: { ownerId, name: path.at(-1)!, parentId, sortOrder },
+          data: {
+            ...target,
+            createdById: userId,
+            name: path.at(-1)!,
+            parentId,
+            sortOrder,
+          },
           select: { id: true },
         });
         folderIds.set(folderPathKey(path), id);
@@ -428,7 +478,8 @@ export async function importLibrary(
         colors.push(color);
         const { id } = await tx.category.create({
           data: {
-            ownerId,
+            ...target,
+            createdById: userId,
             name: category.name,
             color,
             sortOrder: ++categoryOrder,
@@ -439,13 +490,17 @@ export async function importLibrary(
       }
 
       await tx.tag.createMany({
-        data: result.newTags.map((name) => ({ ownerId, name })),
+        data: result.newTags.map((name) => ({
+          ...target,
+          createdById: userId,
+          name,
+        })),
         skipDuplicates: true,
       });
       const tagIds = new Map(
         (
           await tx.tag.findMany({
-            where: { ownerId },
+            where: target,
             select: { id: true, name: true },
           })
         ).map((tag) => [tag.name, tag.id]),
@@ -492,6 +547,7 @@ export async function importLibrary(
         if (existing && duplicates === "replace") {
           const changed = await replacePrompt(
             tx,
+            userId,
             existing.id,
             prompt,
             { categoryId, tagIds: promptTagIds },
@@ -512,13 +568,14 @@ export async function importLibrary(
         const created = pastDate(prompt.createdAt, now) ?? updatedAt;
         await tx.prompt.create({
           data: {
-            ownerId,
+            ...target,
+            createdById: userId,
             title,
             body: prompt.body,
             description: prompt.description ?? null,
             folderId,
             categoryId: categoryId ?? null,
-            isFavorite: prompt.isFavorite ?? false,
+            ...(prompt.isFavorite && { favorites: { create: { userId } } }),
             createdAt: created < updatedAt ? created : updatedAt,
             updatedAt,
             versions: {

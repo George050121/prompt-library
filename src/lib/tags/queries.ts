@@ -8,13 +8,13 @@ import * as service from "./service";
 // so under Cache Components the calling component must sit inside <Suspense>.
 
 /** The signed-in user's tags by name, with prompt counts. */
-export async function listMyTags() {
-  const { id: ownerId } = await requireUser();
-  return service.listTags(ownerId);
+export async function listMyTags(workspaceId: string | null = null) {
+  const { id: userId } = await requireUser();
+  return service.listTags(userId, workspaceId);
 }
 
 /** The signed-in user's tag, or null. */
 export async function getMyTag(id: string) {
-  const { id: ownerId } = await requireUser();
-  return service.getTag(ownerId, id);
+  const { id: userId } = await requireUser();
+  return service.getTag(userId, id);
 }

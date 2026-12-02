@@ -19,13 +19,16 @@ import {
   placeholderChanges,
 } from "@/lib/ai/optimizer/optimize";
 import { prisma } from "@/lib/db";
+import { visibleTo } from "@/lib/library/scope";
 import { addVersion, PromptNotFoundError } from "@/lib/prompts/service";
 
 import { OPTIMIZE_MAX_LENGTH, tooLongToOptimize, versionNote } from "./schemas";
 
 // Optimizing a prompt: Claude rewrites its current version, and the result is
 // saved as a pending run for the user to accept (as is or edited first) or
-// discard.
+// discard. Anyone who can see a prompt can optimize it and see, accept or
+// discard its runs (see src/lib/library/scope.ts); a run remembers who ran
+// it, and counts toward their daily limit.
 
 export type OptimizationDTO = {
   /** The run's ID. */
@@ -114,25 +117,26 @@ export type AcceptOutcome =
 export type DiscardOutcome = { ok: true } | DecisionFailure;
 
 /**
- * Optimizes the current version of the owner's prompt (not in the trash),
+ * Optimizes the current version of a prompt the user can see (not in the trash),
  * toward the goal if there is one, and saves the result as a pending run.
  * When the result loses a variable, Claude gets one more try that names what
  * was lost; if that loses some too, the result says which. Trying again
  * passes the run this one `replaces`, which is discarded once this one is
  * saved, if it's still pending.
  *
- * Throws PromptNotFoundError for a prompt the owner doesn't have. Anything
+ * Throws PromptNotFoundError for a prompt the user can't see. Anything
  * Claude can't do (refused, rate limited, not set up…) comes back as a
- * failure with a message for the UI, and saves nothing.
+ * failure with a message for the UI, and saves nothing. The calls count
+ * toward the user's own daily limit, whoever's prompt it is.
  */
 export async function optimizePromptVersion(
-  ownerId: string,
+  userId: string,
   promptId: string,
   { goal, replaces }: { goal?: string; replaces?: string } = {},
   claude?: ClaudeClient,
 ): Promise<OptimizeOutcome> {
   const prompt = await prisma.prompt.findFirst({
-    where: { id: promptId, ownerId, deletedAt: null },
+    where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
     select: {
       description: true,
       versions: {
@@ -162,7 +166,7 @@ export async function optimizePromptVersion(
   const lost = (reply: ClaudeReply<OptimizerResult>) =>
     placeholderChanges(version.body, reply.output.optimizedPrompt).missing;
 
-  const meter = meterFor(ownerId);
+  const meter = meterFor(userId);
   const first = await optimizePrompt(input, claude, meter);
   if (!first.ok) return first;
   let { reply } = first;
@@ -185,7 +189,7 @@ export async function optimizePromptVersion(
   const { optimizedPrompt, summary, changes } = reply.output;
   const run = await prisma.optimizationRun.create({
     data: {
-      ownerId,
+      ownerId: userId,
       promptId,
       inputVersionId: version.id,
       goal: goal ?? null,
@@ -200,7 +204,7 @@ export async function optimizePromptVersion(
   });
   if (replaces) {
     await prisma.optimizationRun.updateMany({
-      where: { id: replaces, promptId, ownerId, status: "PENDING" },
+      where: { id: replaces, promptId, status: "PENDING" },
       data: { status: "DISCARDED" },
     });
   }
@@ -209,19 +213,19 @@ export async function optimizePromptVersion(
 }
 
 /**
- * Accepts one of the owner's pending runs: its optimized text becomes the
+ * Accepts a pending run of a prompt the user can see: its optimized text becomes the
  * prompt's text, saved as a new version marked as optimized, with Claude's
  * summary as the note. The title stays. Restoring the previous version undoes
  * it. If the prompt already has that text, no version is saved, but the run
  * still counts as accepted.
  */
 export async function acceptOptimization(
-  ownerId: string,
+  userId: string,
   promptId: string,
   runId: string,
 ): Promise<AcceptOutcome> {
   return prisma.$transaction(async (tx) => {
-    const failed = await decide(tx, ownerId, promptId, runId, "ACCEPTED");
+    const failed = await decide(tx, userId, promptId, runId, "ACCEPTED");
     if (failed) return failed;
     const run = await tx.optimizationRun.findUniqueOrThrow({
       where: { id: runId },
@@ -260,35 +264,39 @@ export async function acceptOptimization(
 }
 
 /**
- * Discards one of the owner's pending runs. The prompt doesn't change, and
- * the run stays in its history, marked discarded.
+ * Discards a pending run of a prompt the user can see. The prompt doesn't
+ * change, and the run stays in its history, marked discarded.
  */
 export async function discardOptimization(
-  ownerId: string,
+  userId: string,
   promptId: string,
   runId: string,
 ): Promise<DiscardOutcome> {
   return prisma.$transaction(
     async (tx) =>
-      (await decide(tx, ownerId, promptId, runId, "DISCARDED")) ?? {
+      (await decide(tx, userId, promptId, runId, "DISCARDED")) ?? {
         ok: true,
       },
   );
 }
 
 /**
- * Marks a pending run of the owner's, for a prompt not in the trash, as
+ * Marks a pending run of a prompt the user can see, not in the trash, as
  * decided. Returns why it couldn't, or null if it did. Two decisions at once
  * can't both win: the second finds the run no longer pending.
  */
 async function decide(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  userId: string,
   promptId: string,
   runId: string,
   status: Exclude<OptimizationStatus, "PENDING">,
 ): Promise<DecisionFailure | null> {
-  const where = { id: runId, promptId, ownerId, prompt: { deletedAt: null } };
+  const where = {
+    id: runId,
+    promptId,
+    prompt: { deletedAt: null, ...visibleTo(userId) },
+  };
   const { count } = await tx.optimizationRun.updateMany({
     where: { ...where, status: "PENDING" },
     data: { status },
@@ -304,16 +312,20 @@ async function decide(
 }
 
 /**
- * One of the owner's optimization runs for a prompt not in the trash, with
+ * An optimization run of a prompt the user can see, not in the trash, with
  * the version it started from and the prompt as it is now, or null.
  */
 export async function getOptimization(
-  ownerId: string,
+  userId: string,
   promptId: string,
   runId: string,
 ): Promise<OptimizationReview | null> {
   const run = await prisma.optimizationRun.findFirst({
-    where: { id: runId, promptId, ownerId, prompt: { deletedAt: null } },
+    where: {
+      id: runId,
+      promptId,
+      prompt: { deletedAt: null, ...visibleTo(userId) },
+    },
     include: {
       inputVersion: { select: { version: true, title: true, body: true } },
       resultVersion: { select: { version: true } },
@@ -346,20 +358,21 @@ export async function getOptimization(
 }
 
 /**
- * The optimization runs of the owner's prompt (not in the trash), newest
- * first: all of them, or the latest `limit`. Null if there's no such prompt.
+ * The optimization runs of a prompt the user can see (not in the trash),
+ * whoever ran them, newest first: all of them, or the latest `limit`. Null
+ * if there's no such prompt.
  */
 export async function listOptimizations(
-  ownerId: string,
+  userId: string,
   promptId: string,
   { limit }: { limit?: number } = {},
 ): Promise<OptimizationHistory | null> {
   const prompt = await prisma.prompt.findFirst({
-    where: { id: promptId, ownerId, deletedAt: null },
+    where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
     select: { title: true },
   });
   if (!prompt) return null;
-  const where = { promptId, ownerId };
+  const where = { promptId };
   const [rows, total] = await prisma.$transaction([
     prisma.optimizationRun.findMany({
       where,

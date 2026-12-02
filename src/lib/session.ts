@@ -31,8 +31,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
 /**
  * The signed-in user, or a redirect to /sign-in. Use it in every page, server
- * action and route handler that reads or changes a user's data, and scope
- * queries with `ownerId: user.id`.
+ * action and route handler that reads or changes a user's data, and pass
+ * the ID to the services, which only touch what the user can see (see
+ * src/lib/library/scope.ts).
  *
  *   const { id: userId } = await requireUser();
  */

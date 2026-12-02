@@ -166,7 +166,10 @@ async function main() {
         description: prompt.description,
         folderId: prompt.folder ? folderIds.get(prompt.folder) : null,
         categoryId: prompt.category ? categoryIds.get(prompt.category) : null,
-        isFavorite: prompt.favorite ?? false,
+        createdById: ownerId,
+        ...(prompt.favorite && {
+          favorites: { create: { userId: ownerId } },
+        }),
         usageCount: prompt.usageCount ?? 0,
         lastUsedAt:
           prompt.lastUsedDaysAgo === undefined

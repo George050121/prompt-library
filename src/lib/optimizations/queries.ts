@@ -12,8 +12,8 @@ import * as service from "./service";
  * review screen shows alongside it, or null. See getOptimization.
  */
 export async function getMyOptimization(promptId: string, runId: string) {
-  const { id: ownerId } = await requireUser();
-  return service.getOptimization(ownerId, promptId, runId);
+  const { id: userId } = await requireUser();
+  return service.getOptimization(userId, promptId, runId);
 }
 
 /**
@@ -24,6 +24,6 @@ export async function getMyOptimizationHistory(
   promptId: string,
   options: { limit?: number } = {},
 ) {
-  const { id: ownerId } = await requireUser();
-  return service.listOptimizations(ownerId, promptId, options);
+  const { id: userId } = await requireUser();
+  return service.listOptimizations(userId, promptId, options);
 }

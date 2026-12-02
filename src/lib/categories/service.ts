@@ -1,15 +1,26 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/db";
 import { CATEGORY_COLORS, type CategoryColor } from "@/lib/category-colors";
+import { prisma } from "@/lib/db";
+import {
+  type Library,
+  libraryFor,
+  libraryOf,
+  librarySelect,
+  lockLibraries,
+  ownLibrary,
+  visibleTo,
+} from "@/lib/library/scope";
 
 import { DEFAULT_CATEGORIES } from "./defaults";
 import type { CreateCategoryInput, UpdateCategoryInput } from "./schemas";
 
 // Data access for categories. Like the prompt and folder services, every
-// function takes the owner's user ID and only touches that user's categories,
-// so another user's category is simply "not found".
+// function takes the signed-in user's ID and only touches categories they can
+// see: their own library's and their workspaces' (see
+// src/lib/library/scope.ts). Any other category is simply "not found". Each
+// library has its own categories.
 
 export class CategoryNotFoundError extends Error {
   constructor() {
@@ -52,24 +63,34 @@ const order = [
 type Tx = Prisma.TransactionClient;
 
 /**
- * Runs `change` in a transaction with the owner's categories loaded, holding
+ * Runs `change` in a transaction with a library's categories loaded, holding
  * a lock for them, so two changes can't both find a name free.
  */
 async function changeCategories<T>(
-  ownerId: string,
+  library: Library,
   change: (tx: Tx, categories: CategoryDTO[]) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`categories:${ownerId}`}, 0))`;
+    await lockLibraries(tx, "categories", library);
     const categories = await tx.category.findMany({
-      where: { ownerId },
+      where: library,
       select: categorySelect,
     });
     return change(tx, categories);
   });
 }
 
-/** Category names are unique per user, and case doesn't matter. */
+/** The library of a category the user can see. */
+async function libraryOfCategory(userId: string, id: string) {
+  const category = await prisma.category.findFirst({
+    where: { id, ...visibleTo(userId) },
+    select: librarySelect,
+  });
+  if (!category) throw new CategoryNotFoundError();
+  return libraryOf(category);
+}
+
+/** Category names are unique per library, and case doesn't matter. */
 function assertNameFree(
   categories: CategoryDTO[],
   name: string,
@@ -92,12 +113,17 @@ export function nextColor(used: string[]): CategoryColor {
   );
 }
 
-/** The owner's categories in order, with prompt counts. One query. */
+/**
+ * A library's categories in order, with prompt counts: the user's own, or a
+ * workspace's they're in. Throws WorkspaceNotFoundError otherwise.
+ */
 export async function listCategories(
-  ownerId: string,
+  userId: string,
+  workspaceId: string | null = null,
 ): Promise<CategoryWithCount[]> {
+  const library = await libraryFor(userId, workspaceId);
   const rows = await prisma.category.findMany({
-    where: { ownerId },
+    where: library,
     orderBy: order,
     select: {
       ...categorySelect,
@@ -110,28 +136,34 @@ export async function listCategories(
   }));
 }
 
-/** One of the owner's categories, or null. */
+/** A category the user can see, or null. */
 export async function getCategory(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<CategoryDTO | null> {
   return prisma.category.findFirst({
-    where: { id, ownerId },
+    where: { id, ...visibleTo(userId) },
     select: categorySelect,
   });
 }
 
-/** Creates a category after the others. */
+/**
+ * Creates a category after the others, in the user's own library or in a
+ * workspace's (`workspaceId`). Throws WorkspaceNotFoundError if they aren't
+ * in the workspace.
+ */
 export async function createCategory(
-  ownerId: string,
+  userId: string,
   input: CreateCategoryInput,
 ): Promise<CategoryDTO> {
-  return changeCategories(ownerId, async (tx, categories) => {
+  const library = await libraryFor(userId, input.workspaceId);
+  return changeCategories(library, async (tx, categories) => {
     assertNameFree(categories, input.name);
     const last = Math.max(-1, ...categories.map((c) => c.sortOrder));
     return tx.category.create({
       data: {
-        ownerId,
+        ...library,
+        createdById: userId,
         name: input.name,
         color:
           input.color ??
@@ -145,17 +177,18 @@ export async function createCategory(
 
 /** Renames or recolors a category. Changing only the case of a name is fine. */
 export async function updateCategory(
-  ownerId: string,
+  userId: string,
   id: string,
   input: UpdateCategoryInput,
 ): Promise<CategoryDTO> {
-  return changeCategories(ownerId, async (tx, categories) => {
+  const library = await libraryOfCategory(userId, id);
+  return changeCategories(library, async (tx, categories) => {
     if (!categories.some((category) => category.id === id)) {
       throw new CategoryNotFoundError();
     }
     if (input.name !== undefined) assertNameFree(categories, input.name, id);
     return tx.category.update({
-      where: { id, ownerId },
+      where: { id },
       data: input,
       select: categorySelect,
     });
@@ -168,32 +201,35 @@ export async function updateCategory(
  * Returns how many prompts it was on, leaving out the trash.
  */
 export async function deleteCategory(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<{ prompts: number }> {
   return prisma.$transaction(async (tx) => {
     const category = await tx.category.findFirst({
-      where: { id, ownerId },
+      where: { id, ...visibleTo(userId) },
       select: {
         _count: { select: { prompts: { where: { deletedAt: null } } } },
       },
     });
     if (!category) throw new CategoryNotFoundError();
-    await tx.category.delete({ where: { id, ownerId } });
+    await tx.category.delete({ where: { id } });
     return { prompts: category._count.prompts };
   });
 }
 
 /**
- * Gives a user the default categories, if they have none yet. Run when a user
- * signs up; safe to run again.
+ * Gives a user's own library the default categories, if it has none yet. Run
+ * when a user signs up; safe to run again. (A new workspace gets them in
+ * createWorkspace.)
  */
-export async function createDefaultCategories(ownerId: string): Promise<void> {
-  await changeCategories(ownerId, async (tx, categories) => {
+export async function createDefaultCategories(userId: string): Promise<void> {
+  const library = ownLibrary(userId);
+  await changeCategories(library, async (tx, categories) => {
     if (categories.length > 0) return;
     await tx.category.createMany({
       data: DEFAULT_CATEGORIES.map((category, index) => ({
-        ownerId,
+        ...library,
+        createdById: userId,
         ...category,
         sortOrder: index,
       })),

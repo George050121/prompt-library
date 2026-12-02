@@ -39,6 +39,7 @@ const DAY = 24 * 60 * 60 * 1000;
 function makePrompt(overrides: Partial<PromptDTO> = {}): PromptDTO {
   return {
     id: "p1",
+    workspaceId: null,
     title: "Follow-up email after a meeting",
     body: "You are writing a follow-up email.\n\nRecipient: {{name}}\nTopic: {{topic}}",
     description: null,
