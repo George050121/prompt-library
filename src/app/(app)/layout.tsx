@@ -19,16 +19,20 @@ import {
   SidebarTagsSkeleton,
 } from "@/components/tags/sidebar-tags";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import {
+  SidebarWorkspaces,
+  SidebarWorkspacesSkeleton,
+} from "@/components/workspaces/sidebar-workspaces";
 
 // Every signed-in page lives in this route group and gets the app shell.
 // The sign-in page is outside it, at src/app/sign-in.
 //
 // Signed-out visitors are redirected by src/proxy.ts. The shell itself doesn't
 // read the session at the top level (that would hold up the whole page under
-// Cache Components); the user menu, folders, categories and tags do, each
-// inside its own Suspense boundary, and each inside its own error boundary, so
-// one that fails to load doesn't take the rest of the shell with it. A page
-// that fails gets (app)/error.tsx, inside the shell.
+// Cache Components); the user menu, folders, workspaces, categories and tags
+// do, each inside its own Suspense boundary, and each inside its own error
+// boundary, so one that fails to load doesn't take the rest of the shell with
+// it. A page that fails gets (app)/error.tsx, inside the shell.
 /** The page content, after the sidebar and top bar. */
 const CONTENT_ID = "content";
 
@@ -46,6 +50,13 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
               <SidebarSectionBoundary title="Folders">
                 <Suspense fallback={<SidebarFoldersSkeleton />}>
                   <SidebarFolders />
+                </Suspense>
+              </SidebarSectionBoundary>
+            }
+            workspaces={
+              <SidebarSectionBoundary title="Workspaces">
+                <Suspense fallback={<SidebarWorkspacesSkeleton />}>
+                  <SidebarWorkspaces />
                 </Suspense>
               </SidebarSectionBoundary>
             }

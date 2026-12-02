@@ -45,6 +45,9 @@ model User {
   tags             Tag[]
   optimizationRuns OptimizationRun[]
   aiCalls          AiCall[]
+
+  workspaceMemberships WorkspaceMember[]
+  workspaceInvites     WorkspaceInvite[]
 }
 
 // A signed-in browser. `token` is the value of the session cookie.
@@ -301,4 +304,68 @@ model AiCall {
 
   // The daily limit and monthly totals, per user.
   @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Workspaces: shared spaces for teams (PRO-43)
+// ---------------------------------------------------------------------------
+//
+// A workspace has members, each an admin or a member. Admins invite people
+// with links, change roles, remove members, and rename or delete it. Every
+// workspace keeps at least one admin. Prompts and folders in workspaces come
+// in PRO-50; deleting a workspace will delete them with it.
+//
+// Check membership with requireMembership() in src/lib/workspaces/service.ts.
+// To someone who isn't a member, a workspace doesn't exist.
+
+enum WorkspaceRole {
+  ADMIN
+  MEMBER
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members WorkspaceMember[]
+  invites WorkspaceInvite[]
+}
+
+model WorkspaceMember {
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  // When they joined.
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  // A user's workspaces, for the sidebar.
+  @@index([userId])
+}
+
+// An invite link. Anyone signed in who opens it before it expires joins as a
+// member. Only a hash of the link's token is stored, so the link can't be
+// read back from the database: it's shown once, when an admin creates it.
+model WorkspaceInvite {
+  id          String    @id @default(cuid())
+  workspaceId String
+  // SHA-256 of the token in the link, in hex.
+  tokenHash   String    @unique
+  // The admin who made it. Kept if they leave; null if their account is deleted.
+  createdById String?
+  expiresAt   DateTime
+  // Set when an admin turns off the workspace's links.
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
 }

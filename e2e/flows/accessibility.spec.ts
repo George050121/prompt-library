@@ -5,7 +5,8 @@ import { expect, test } from "../support/fixtures";
 import { createPrompt } from "../support/library";
 
 // axe on the main signed-in pages, with a folder, a category, tags and a
-// second version in the library, so lists, badges and diffs are on screen.
+// second version in the library, so lists, badges and diffs are on screen,
+// and a workspace with an invite link.
 // In light and dark, at phone and desktop widths.
 
 /** Fills the new user's library through the app, at desktop width. */
@@ -40,7 +41,21 @@ async function fillLibrary(page: Page) {
     );
   await page.getByRole("button", { name: /Save changes/ }).click();
   await expect(page).toHaveURL(`/prompts/${id}`);
-  return id;
+
+  await page.getByRole("button", { name: "New workspace" }).click();
+  const workspace = page.getByRole("textbox", {
+    name: "Name for the new workspace",
+  });
+  await workspace.fill("Design team");
+  await workspace.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Design team" }),
+  ).toBeVisible();
+  const workspacePath = new URL(page.url()).pathname;
+  await page.getByRole("button", { name: "Create invite link" }).click();
+  await expect(page.getByText("1 invite link works right now.")).toBeVisible();
+
+  return { id, workspacePath };
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -48,7 +63,7 @@ for (const theme of ["light", "dark"] as const) {
     test(`signed-in pages, ${theme} theme, ${size.name}`, async ({ page }) => {
       test.slow();
       await useTheme(page, theme);
-      const id = await fillLibrary(page);
+      const { id, workspacePath } = await fillLibrary(page);
       const folderHref = await page
         .getByRole("link", { name: "Work" })
         .first()
@@ -68,6 +83,9 @@ for (const theme of ["light", "dark"] as const) {
         "/trash",
         "/settings",
         "/import",
+        workspacePath,
+        // An invite link that doesn't work.
+        `/join/${"x".repeat(43)}`,
       ];
       for (const path of pages) {
         await page.goto(path);
