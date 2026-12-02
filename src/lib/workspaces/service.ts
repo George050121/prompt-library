@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma, WorkspaceRole } from "@/generated/prisma/client";
+import { DEFAULT_CATEGORIES } from "@/lib/categories/defaults";
 import { prisma } from "@/lib/db";
 
 import {
@@ -129,8 +130,19 @@ export async function createWorkspace(
   userId: string,
   input: WorkspaceInput,
 ): Promise<WorkspaceSummary> {
+  // A new workspace starts with the default categories, as a new user does.
   const workspace = await prisma.workspace.create({
-    data: { name: input.name, members: { create: { userId, role: "ADMIN" } } },
+    data: {
+      name: input.name,
+      members: { create: { userId, role: "ADMIN" } },
+      categories: {
+        create: DEFAULT_CATEGORIES.map((category, index) => ({
+          ...category,
+          sortOrder: index,
+          createdById: userId,
+        })),
+      },
+    },
     select: { id: true, name: true },
   });
   return { ...workspace, role: "ADMIN", memberCount: 1 };

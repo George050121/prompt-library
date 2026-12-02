@@ -3,13 +3,16 @@ import "server-only";
 import { type ClaudeClient, streamClaude } from "@/lib/ai/claude";
 import { meterFor } from "@/lib/ai/usage";
 import { prisma } from "@/lib/db";
+import { visibleTo } from "@/lib/library/scope";
 import { recordPromptUse } from "@/lib/prompts/service";
 import { fillTemplate } from "@/lib/prompts/variables";
 
 import type { TestRunEvent, TestRunParams } from "./schemas";
 
 // Test runs: a prompt sent to Claude as it is, with its variables filled in,
-// and the answer streamed back as it's written.
+// and the answer streamed back as it's written. Anyone who can see a prompt
+// can run it (see src/lib/library/scope.ts); the run counts toward their own
+// daily limit.
 
 /**
  * The most a test run may write, thinking included. Low effort keeps runs
@@ -18,25 +21,29 @@ import type { TestRunEvent, TestRunParams } from "./schemas";
 export const TEST_RUN_MAX_TOKENS = 64_000;
 
 /**
- * The text a test run sends: the owner's prompt (not in the trash), or one
- * side of one of its optimizations, with the variables filled in. Null if
+ * The text a test run sends: a prompt the user can see (not in the trash), or
+ * one side of one of its optimizations, with the variables filled in. Null if
  * there's no such prompt or run.
  */
 export async function testRunText(
-  ownerId: string,
+  userId: string,
   promptId: string,
   { source, runId, values }: TestRunParams,
 ): Promise<string | null> {
   let template: string | undefined;
   if (source === "current") {
     const prompt = await prisma.prompt.findFirst({
-      where: { id: promptId, ownerId, deletedAt: null },
+      where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
       select: { body: true },
     });
     template = prompt?.body;
   } else {
     const run = await prisma.optimizationRun.findFirst({
-      where: { id: runId, promptId, ownerId, prompt: { deletedAt: null } },
+      where: {
+        id: runId,
+        promptId,
+        prompt: { deletedAt: null, ...visibleTo(userId) },
+      },
       select: { optimizedBody: true, inputVersion: { select: { body: true } } },
     });
     template =
@@ -51,7 +58,7 @@ export async function testRunText(
  * for the "most used" and "recently used" sorts.
  */
 export async function* runTest(
-  ownerId: string,
+  userId: string,
   promptId: string,
   text: string,
   signal?: AbortSignal,
@@ -66,7 +73,7 @@ export async function* runTest(
         maxTokens: TEST_RUN_MAX_TOKENS,
         prompt: text,
         signal,
-        meter: meterFor(ownerId),
+        meter: meterFor(userId),
       },
       claude,
     );
@@ -99,7 +106,7 @@ export async function* runTest(
   } finally {
     if (answered) {
       // The prompt may have gone to the trash meanwhile; the run still happened.
-      await recordPromptUse(ownerId, promptId).catch(() => {});
+      await recordPromptUse(userId, promptId).catch(() => {});
     }
   }
 }

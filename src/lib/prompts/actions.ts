@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { z } from "zod";
 
 import { requireUser } from "@/lib/session";
+import { WorkspaceNotFoundError } from "@/lib/workspaces/service";
 
 import {
   addTagToPromptsSchema,
@@ -13,6 +14,7 @@ import {
   fieldErrorsFrom,
   isPromptSort,
   movePromptsSchema,
+  movePromptsToLibrarySchema,
   promptIdsSchema,
   setPromptsCategorySchema,
   updatePromptSchema,
@@ -20,8 +22,10 @@ import {
 import * as service from "./service";
 import type { AddTagResult, PromptDTO } from "./service";
 
-// Server actions for the signed-in user's prompts. Each one checks the session,
-// validates its input, and returns a result a form can show instead of throwing.
+// Server actions for the prompts the signed-in user can see: their own and
+// their workspaces'. Each one checks the session, validates its input, and
+// returns a result a form can show instead of throwing. The services check
+// access; a workspace the user isn't in is "not_found", like a prompt.
 
 export type ActionResult<T> =
   | { ok: true; data: T }
@@ -38,7 +42,10 @@ function failure(error: unknown): ActionFailure {
       fieldErrors: { [error.field]: [error.message] },
     };
   }
-  if (error instanceof service.PromptNotFoundError) {
+  if (
+    error instanceof service.PromptNotFoundError ||
+    error instanceof WorkspaceNotFoundError
+  ) {
     return { ok: false, error: "not_found" };
   }
   throw error;
@@ -47,7 +54,7 @@ function failure(error: unknown): ActionFailure {
 export async function createPromptAction(
   input: unknown,
 ): Promise<ActionResult<PromptDTO>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = createPromptSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -57,7 +64,7 @@ export async function createPromptAction(
     };
   }
   try {
-    const prompt = await service.createPrompt(ownerId, parsed.data);
+    const prompt = await service.createPrompt(userId, parsed.data);
     refresh();
     return { ok: true, data: prompt };
   } catch (error) {
@@ -69,7 +76,7 @@ export async function updatePromptAction(
   id: string,
   input: unknown,
 ): Promise<ActionResult<PromptDTO>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = updatePromptSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -79,7 +86,7 @@ export async function updatePromptAction(
     };
   }
   try {
-    const prompt = await service.updatePrompt(ownerId, id, parsed.data);
+    const prompt = await service.updatePrompt(userId, id, parsed.data);
     refresh();
     return { ok: true, data: prompt };
   } catch (error) {
@@ -95,9 +102,9 @@ export async function updatePromptAction(
 export async function deletePromptAction(
   id: string,
 ): Promise<ActionResult<null>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    await service.deletePrompt(ownerId, id);
+    await service.deletePrompt(userId, id);
     return { ok: true, data: null };
   } catch (error) {
     return failure(error);
@@ -108,9 +115,9 @@ export async function deletePromptAction(
 export async function restorePromptAction(
   id: string,
 ): Promise<ActionResult<null>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    await service.restorePrompt(ownerId, id);
+    await service.restorePrompt(userId, id);
     refresh();
     return { ok: true, data: null };
   } catch (error) {
@@ -122,9 +129,9 @@ export async function restorePromptAction(
 export async function deletePromptForeverAction(
   id: string,
 ): Promise<ActionResult<null>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    await service.deletePromptForever(ownerId, id);
+    await service.deletePromptForever(userId, id);
     refresh();
     return { ok: true, data: null };
   } catch (error) {
@@ -139,9 +146,9 @@ export async function deletePromptForeverAction(
 export async function recordPromptCopyAction(
   id: string,
 ): Promise<ActionResult<null>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    await service.recordPromptUse(ownerId, id);
+    await service.recordPromptUse(userId, id);
     refresh();
     return { ok: true, data: null };
   } catch (error) {
@@ -154,7 +161,7 @@ export async function setPromptFavoriteAction(
   id: string,
   isFavorite: boolean,
 ): Promise<ActionResult<null>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   if (typeof isFavorite !== "boolean") {
     return {
       ok: false,
@@ -163,7 +170,7 @@ export async function setPromptFavoriteAction(
     };
   }
   try {
-    await service.setPromptFavorite(ownerId, id, isFavorite);
+    await service.setPromptFavorite(userId, id, isFavorite);
     refresh();
     return { ok: true, data: null };
   } catch (error) {
@@ -200,12 +207,12 @@ export async function restoreVersionAction(
   promptId: string,
   version: number,
 ): Promise<ActionResult<{ version: number; restored: boolean }>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   if (!Number.isSafeInteger(version) || version < 1) {
     return { ok: false, error: "not_found" };
   }
   try {
-    const result = await service.restoreVersion(ownerId, promptId, version);
+    const result = await service.restoreVersion(userId, promptId, version);
     return { ok: true, data: result };
   } catch (error) {
     return failure(error);
@@ -241,37 +248,49 @@ const count = (n: number) => n;
 export async function movePromptsAction(
   input: unknown,
 ): Promise<ActionResult<number>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = movePromptsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { ids, folderId } = parsed.data;
-  return bulk(() => service.movePrompts(ownerId, ids, folderId), count);
+  return bulk(() => service.movePrompts(userId, ids, folderId), count);
+}
+
+/**
+ * Moves prompts to another library: `{ ids, workspaceId, folderId }`. Into a
+ * workspace shares them with its members; `workspaceId` null brings them
+ * back to the user's own library. `folderId` is a folder there, or null.
+ */
+export async function movePromptsToLibraryAction(
+  input: unknown,
+): Promise<ActionResult<number>> {
+  const { id: userId } = await requireUser();
+  const parsed = movePromptsToLibrarySchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const { ids, ...target } = parsed.data;
+  return bulk(() => service.movePromptsToLibrary(userId, ids, target), count);
 }
 
 /** Sets the prompts' category: `{ ids, categoryId }`, null for none. */
 export async function setPromptsCategoryAction(
   input: unknown,
 ): Promise<ActionResult<number>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = setPromptsCategorySchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { ids, categoryId } = parsed.data;
-  return bulk(
-    () => service.setPromptsCategory(ownerId, ids, categoryId),
-    count,
-  );
+  return bulk(() => service.setPromptsCategory(userId, ids, categoryId), count);
 }
 
 /** Adds a tag to the prompts: `{ ids, tagId }`. */
 export async function addTagToPromptsAction(
   input: unknown,
 ): Promise<ActionResult<AddTagResult>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = addTagToPromptsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const { ids, tagId } = parsed.data;
   return bulk(
-    () => service.addTagToPrompts(ownerId, ids, tagId),
+    () => service.addTagToPrompts(userId, ids, tagId),
     (result) => result.added + result.alreadyTagged + result.full,
   );
 }
@@ -280,20 +299,20 @@ export async function addTagToPromptsAction(
 export async function deletePromptsAction(
   input: unknown,
 ): Promise<ActionResult<number>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = promptIdsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  return bulk(() => service.deletePrompts(ownerId, parsed.data.ids), count);
+  return bulk(() => service.deletePrompts(userId, parsed.data.ids), count);
 }
 
 /** Takes the prompts back out of the trash, for Undo: `{ ids }`. */
 export async function restorePromptsAction(
   input: unknown,
 ): Promise<ActionResult<number>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = promptIdsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  return bulk(() => service.restorePrompts(ownerId, parsed.data.ids), count);
+  return bulk(() => service.restorePrompts(userId, parsed.data.ids), count);
 }
 
 // The action below ends by opening another page. On success it redirects
@@ -305,10 +324,10 @@ export async function restorePromptsAction(
 export async function duplicatePromptAction(
   id: string,
 ): Promise<ActionFailure> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   let copyId: string;
   try {
-    copyId = (await service.duplicatePrompt(ownerId, id)).id;
+    copyId = (await service.duplicatePrompt(userId, id)).id;
   } catch (error) {
     return failure(error);
   }

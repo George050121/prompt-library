@@ -6,14 +6,16 @@ import type { z } from "zod";
 import type { ActionFailure, ActionResult } from "@/lib/prompts/actions";
 import { fieldErrorsFrom } from "@/lib/prompts/schemas";
 import { requireUser } from "@/lib/session";
+import { WorkspaceNotFoundError } from "@/lib/workspaces/service";
 
 import { createCategorySchema, updateCategorySchema } from "./schemas";
 import * as service from "./service";
 import type { CategoryDTO } from "./service";
 
-// Server actions for the signed-in user's categories. Like the folder actions,
-// each one checks the session, validates its input, and returns a result the
-// UI can show instead of throwing.
+// Server actions for the categories the signed-in user can see: their own and
+// their workspaces'. Like the folder actions, each one checks the session,
+// validates its input, and returns a result the UI can show instead of
+// throwing.
 
 function invalid(error: z.ZodError): ActionFailure {
   return { ok: false, error: "invalid", fieldErrors: fieldErrorsFrom(error) };
@@ -27,21 +29,24 @@ function failure(error: unknown): ActionFailure {
       fieldErrors: { [error.field]: [error.message] },
     };
   }
-  if (error instanceof service.CategoryNotFoundError) {
+  if (
+    error instanceof service.CategoryNotFoundError ||
+    error instanceof WorkspaceNotFoundError
+  ) {
     return { ok: false, error: "not_found" };
   }
   throw error;
 }
 
-/** Creates a category: `{ name, color? }`. */
+/** Creates a category: `{ name, color?, workspaceId? }`. */
 export async function createCategoryAction(
   input: unknown,
 ): Promise<ActionResult<CategoryDTO>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = createCategorySchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   try {
-    const category = await service.createCategory(ownerId, parsed.data);
+    const category = await service.createCategory(userId, parsed.data);
     refresh();
     return { ok: true, data: category };
   } catch (error) {
@@ -54,11 +59,11 @@ export async function updateCategoryAction(
   id: string,
   input: unknown,
 ): Promise<ActionResult<CategoryDTO>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = updateCategorySchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   try {
-    const category = await service.updateCategory(ownerId, id, parsed.data);
+    const category = await service.updateCategory(userId, id, parsed.data);
     refresh();
     return { ok: true, data: category };
   } catch (error) {
@@ -74,9 +79,9 @@ export async function updateCategoryAction(
 export async function deleteCategoryAction(
   id: string,
 ): Promise<ActionResult<{ prompts: number }>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    return { ok: true, data: await service.deleteCategory(ownerId, id) };
+    return { ok: true, data: await service.deleteCategory(userId, id) };
   } catch (error) {
     return failure(error);
   }

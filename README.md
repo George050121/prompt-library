@@ -97,7 +97,7 @@ Production (PRO-8) needs its own OAuth app with the production URLs.
 
 - [`src/proxy.ts`](src/proxy.ts) sends visitors without a session cookie to `/sign-in?callbackURL=…`. This is a fast check of whether the cookie exists. It doesn't validate the cookie.
 - The real check is in [`src/lib/session.ts`](src/lib/session.ts), which validates the session against the database:
-  - `requireUser()` returns the signed-in user or redirects to `/sign-in`. Call it in every page, server action and route handler that touches a user's data, and scope queries with `ownerId: user.id`.
+  - `requireUser()` returns the signed-in user or redirects to `/sign-in`. Call it in every page, server action and route handler that touches a user's data, and pass `user.id` to the services, which only touch what the user can see (see [`src/lib/library/scope.ts`](src/lib/library/scope.ts)).
   - `getCurrentUser()` returns the user or `null`.
 - Because these helpers read request headers, a component that calls them must be inside a `<Suspense>` boundary (Cache Components). See `CurrentUserMenu` in [`top-bar.tsx`](src/components/app-shell/top-bar.tsx).
 - API routes (`/api/*`) aren't redirected by the proxy. A route handler that needs a user should call `getCurrentUser()` and answer `401` if it's `null`.
@@ -128,36 +128,48 @@ erDiagram
   User ||--o{ Folder : owns
   User ||--o{ Category : owns
   User ||--o{ Tag : owns
-  User ||--o{ OptimizationRun : owns
+  User ||--o{ OptimizationRun : runs
+  User ||--o{ PromptFavorite : stars
+  User ||--o{ WorkspaceMember : "is in"
+  Workspace ||--o{ WorkspaceMember : has
+  Workspace ||--o{ WorkspaceInvite : "invites with"
+  Workspace ||--o{ Prompt : owns
+  Workspace ||--o{ Folder : owns
+  Workspace ||--o{ Category : owns
+  Workspace ||--o{ Tag : owns
   Folder ||--o{ Folder : "contains (subfolders)"
   Folder |o--o{ Prompt : files
   Category |o--o{ Prompt : categorizes
   Prompt ||--o{ PromptVersion : "has versions"
   Prompt ||--o{ PromptTag : ""
+  Prompt ||--o{ PromptFavorite : ""
   Tag ||--o{ PromptTag : ""
   Prompt ||--o{ OptimizationRun : "optimized by"
   PromptVersion ||--o{ OptimizationRun : "input of"
   PromptVersion |o--o| OptimizationRun : "created by accepting"
 ```
 
-| Model             | What it holds                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `User`            | A signed-in person. `User`, `Session`, `Account` (GitHub link) and `Verification` follow Better Auth's core schema.                  |
-| `Prompt`          | The current title and body, plus description, folder, category, favorite flag, usage count, last used time and a soft-delete time.   |
-| `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`.                  |
-| `Folder`          | A folder, optionally inside another folder.                                                                                          |
-| `Category`        | One per prompt, from the user's own list. `color` is a palette token such as `blue`, not a hex value, so it works in light and dark. |
-| `Tag`             | Free-form labels. `PromptTag` links tags and prompts (many to many).                                                                 |
-| `OptimizationRun` | One Claude optimization: input version, optimized text, summary, changes (JSON), model, token usage and status.                      |
+| Model             | What it holds                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `User`            | A signed-in person. `User`, `Session`, `Account` (GitHub link) and `Verification` follow Better Auth's core schema.                 |
+| `Prompt`          | The current title and body, plus description, folder, category, usage count, last used time and a soft-delete time.                 |
+| `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`.                 |
+| `Folder`          | A folder, optionally inside another folder.                                                                                         |
+| `Category`        | One per prompt, from its library's list. `color` is a palette token such as `blue`, not a hex value, so it works in light and dark. |
+| `Tag`             | Free-form labels. `PromptTag` links tags and prompts (many to many).                                                                |
+| `PromptFavorite`  | A prompt someone starred. Favorites are personal, so starring a shared prompt doesn't star it for teammates.                        |
+| `Workspace`       | A shared library for a team. `WorkspaceMember` gives each member a role (admin or member); `WorkspaceInvite` holds invite links.    |
+| `OptimizationRun` | One Claude optimization: input version, optimized text, summary, changes (JSON), model, token usage and status.                     |
 
 **Rules the database enforces**
 
-- **Ownership:** `Prompt`, `Folder`, `Category`, `Tag` and `OptimizationRun` have an `ownerId`. Versions and tag links belong to a user through their prompt. **Every query must filter by the signed-in user.**
-- **Unique names:** per user for categories and tags, and per parent folder for folders, top level included.
+- **Libraries:** every `Prompt`, `Folder`, `Category` and `Tag` is in exactly one library: someone's own (`ownerId` is set) or a workspace's (`workspaceId` is set). A check constraint makes sure exactly one is set. A prompt, its folder, its category and its tags are always in the same library. Versions and tag links belong to a library through their prompt. `createdById` records who made a row and gives no access. `OptimizationRun.ownerId` is who ran it.
+- **Access:** a user can see their own library and those of the workspaces they're in, and nothing else. **Every query must be scoped with the helpers in [`src/lib/library/scope.ts`](src/lib/library/scope.ts)** (`visibleTo`, `libraryFor`). Membership is checked by each query, so someone removed from a workspace loses access at once.
+- **Unique names:** per library for categories and tags, and per parent folder for folders, top level included.
 - **Versions:** version numbers are unique per prompt.
 - **Deleting a folder or category** leaves its prompts unfiled or uncategorized; it never deletes them. A folder with subfolders can't be deleted until they're moved or deleted.
 - **A folder can't be its own parent.** Deeper loops are checked in app code.
-- **Deleting a user** deletes everything they own.
+- **Deleting a user** deletes their own library. What they made in a workspace stays, with `createdById` cleared. **Deleting a workspace** deletes its library.
 - **Soft delete:** a trashed prompt has `deletedAt` set. Filter with `deletedAt: null` everywhere except the trash view.
 
 ## Scripts

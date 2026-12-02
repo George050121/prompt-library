@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { workspaceIdSchema } from "@/lib/library/schemas";
 import { MAX_SEARCH_LENGTH } from "@/lib/search";
 import { tagNameSchema } from "@/lib/tags/names";
 
@@ -95,7 +96,12 @@ function withinTagLimit(
 }
 
 export const createPromptSchema = promptFields
-  .extend({ note })
+  .extend({
+    note,
+    // A workspace to create it in. Leave out for the user's own library. With
+    // a folder, the folder's library is used, and this must match it.
+    workspaceId: workspaceIdSchema,
+  })
   .superRefine(withinTagLimit);
 
 // Every field is optional: send only what changes (for example `{ folderId }` to
@@ -122,6 +128,16 @@ const promptIds = z
 export const movePromptsSchema = z.object({
   ids: promptIds,
   // The folder to move them to, or null for no folder.
+  folderId: id.nullable(),
+});
+
+// Moving prompts to another library: into a workspace, which shares them,
+// or back to the user's own.
+export const movePromptsToLibrarySchema = z.object({
+  ids: promptIds,
+  // The workspace to move them to, or null for the user's own library.
+  workspaceId: id.nullable(),
+  // A folder in that library, or null for none.
   folderId: id.nullable(),
 });
 

@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/db";
 import { folderOptions } from "@/lib/folder-tree";
+import { ownLibrary } from "@/lib/library/scope";
 import { listPromptsSchema } from "@/lib/prompts/schemas";
 import { listPrompts } from "@/lib/prompts/service";
 import { normalizeSearch, searchWords } from "@/lib/search";
@@ -14,16 +15,17 @@ export const PALETTE_LIMITS = { prompts: 8, folders: 5 } as const;
 /**
  * What the command palette shows for a search: the best matching prompts,
  * as the library's search finds them, and folders whose path has every word.
- * With no search, the prompts updated most recently and no folders.
+ * With no search, the prompts updated most recently and no folders. For now
+ * it looks in the user's own library only.
  */
 export async function paletteResults(
-  ownerId: string,
+  userId: string,
   query: string,
 ): Promise<PaletteResults> {
   const search = normalizeSearch(query);
   const [page, folders] = await Promise.all([
     listPrompts(
-      ownerId,
+      userId,
       listPromptsSchema.parse({
         search,
         sort: "updated",
@@ -32,7 +34,7 @@ export async function paletteResults(
     ),
     search
       ? prisma.folder.findMany({
-          where: { ownerId },
+          where: ownLibrary(userId),
           select: { id: true, name: true, parentId: true, sortOrder: true },
         })
       : [],

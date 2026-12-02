@@ -2,9 +2,19 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import {
+  type Library,
+  libraryFor,
+  libraryOf,
+  librarySelect,
+  sameLibrary,
+  visibleTo,
+} from "@/lib/library/scope";
 
-// Data access for tags. Every function takes the owner's user ID and only
-// touches that user's tags, so another user's tag is simply "not found".
+// Data access for tags. Every function takes the signed-in user's ID and
+// only touches tags they can see: their own library's and their workspaces'
+// (see src/lib/library/scope.ts). Any other tag is simply "not found". Each
+// library has its own tags.
 // Tags are attached to prompts through PromptTag rows, so changing them never
 // changes a prompt's "last updated" date.
 
@@ -36,10 +46,17 @@ const activePrompts = {
   prompts: { where: { prompt: { deletedAt: null } } },
 } satisfies Prisma.TagCountOutputTypeSelect;
 
-/** The owner's tags by name, with prompt counts. One query. */
-export async function listTags(ownerId: string): Promise<TagWithCount[]> {
+/**
+ * A library's tags by name, with prompt counts: the user's own, or a
+ * workspace's they're in. Throws WorkspaceNotFoundError otherwise.
+ */
+export async function listTags(
+  userId: string,
+  workspaceId: string | null = null,
+): Promise<TagWithCount[]> {
+  const library = await libraryFor(userId, workspaceId);
   const rows = await prisma.tag.findMany({
-    where: { ownerId },
+    where: library,
     orderBy: { name: "asc" },
     select: { ...tagSelect, _count: { select: activePrompts } },
   });
@@ -49,12 +66,15 @@ export async function listTags(ownerId: string): Promise<TagWithCount[]> {
   }));
 }
 
-/** One of the owner's tags, or null. */
+/** A tag the user can see, or null. */
 export async function getTag(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<TagDTO | null> {
-  return prisma.tag.findFirst({ where: { id, ownerId }, select: tagSelect });
+  return prisma.tag.findFirst({
+    where: { id, ...visibleTo(userId) },
+    select: tagSelect,
+  });
 }
 
 /**
@@ -62,16 +82,19 @@ export async function getTag(
  * another tag has that name, merging is the way to combine them.
  */
 export async function renameTag(
-  ownerId: string,
+  userId: string,
   id: string,
   name: string,
 ): Promise<TagDTO> {
   return prisma.$transaction(async (tx) => {
-    const tag = await tx.tag.findFirst({ where: { id, ownerId } });
+    const tag = await tx.tag.findFirst({
+      where: { id, ...visibleTo(userId) },
+      select: { name: true, ...librarySelect },
+    });
     if (!tag) throw new TagNotFoundError();
     if (tag.name === name) return { id, name };
     const taken = await tx.tag.findFirst({
-      where: { ownerId, name, id: { not: id } },
+      where: { ...libraryOf(tag), name, id: { not: id } },
     });
     if (taken) {
       throw new TagRuleError(
@@ -80,7 +103,7 @@ export async function renameTag(
       );
     }
     return tx.tag.update({
-      where: { id, ownerId },
+      where: { id },
       data: { name },
       select: tagSelect,
     });
@@ -88,12 +111,12 @@ export async function renameTag(
 }
 
 /**
- * Merges one tag into another: every prompt with the first gets the second,
- * and the first is deleted. Returns how many prompts had the first tag,
- * leaving out the trash.
+ * Merges one tag into another in the same library: every prompt with the
+ * first gets the second, and the first is deleted. Returns how many prompts
+ * had the first tag, leaving out the trash.
  */
 export async function mergeTags(
-  ownerId: string,
+  userId: string,
   sourceId: string,
   targetId: string,
 ): Promise<{ prompts: number }> {
@@ -102,11 +125,14 @@ export async function mergeTags(
   }
   return prisma.$transaction(async (tx) => {
     const tags = await tx.tag.findMany({
-      where: { ownerId, id: { in: [sourceId, targetId] } },
-      select: { id: true },
+      where: { id: { in: [sourceId, targetId] }, ...visibleTo(userId) },
+      select: { id: true, ...librarySelect },
     });
-    if (!tags.some((tag) => tag.id === sourceId)) throw new TagNotFoundError();
-    if (!tags.some((tag) => tag.id === targetId)) {
+    const source = tags.find((tag) => tag.id === sourceId);
+    if (!source) throw new TagNotFoundError();
+    const target = tags.find((tag) => tag.id === targetId);
+    // Another library's tag can't be merged into: its prompts are elsewhere.
+    if (!target || !sameLibrary(source, target)) {
       throw new TagRuleError("targetId", "That tag doesn't exist.");
     }
 
@@ -131,12 +157,12 @@ export async function mergeTags(
  * it, leaving out the trash.
  */
 export async function deleteTag(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<{ prompts: number }> {
   return prisma.$transaction(async (tx) => {
     const tag = await tx.tag.findFirst({
-      where: { id, ownerId },
+      where: { id, ...visibleTo(userId) },
       select: { _count: { select: activePrompts } },
     });
     if (!tag) throw new TagNotFoundError();
@@ -146,23 +172,24 @@ export async function deleteTag(
 }
 
 /**
- * The IDs of tags with these names, creating the ones the owner doesn't have
- * yet. For saving a prompt with tags typed into its form. Names must already
- * be normalized.
+ * The IDs of a library's tags with these names, creating the ones it doesn't
+ * have yet, as made by `userId`. For saving a prompt with tags typed into its
+ * form. Names must already be normalized.
  */
 export async function tagIdsForNames(
   tx: Prisma.TransactionClient,
-  ownerId: string,
+  library: Library,
   names: string[],
+  userId: string,
 ): Promise<string[]> {
   const unique = [...new Set(names)];
   if (unique.length === 0) return [];
   await tx.tag.createMany({
-    data: unique.map((name) => ({ ownerId, name })),
+    data: unique.map((name) => ({ ...library, name, createdById: userId })),
     skipDuplicates: true,
   });
   const tags = await tx.tag.findMany({
-    where: { ownerId, name: { in: unique } },
+    where: { ...library, name: { in: unique } },
     select: { id: true },
   });
   return tags.map((tag) => tag.id);

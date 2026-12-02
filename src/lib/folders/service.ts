@@ -16,17 +16,32 @@ import {
   subtreeHeight,
   treeIds,
 } from "@/lib/folder-tree";
+import { relocatedPromptSelect, relocatePrompts } from "@/lib/library/relocate";
+import {
+  type Library,
+  libraryFor,
+  libraryOf,
+  librarySelect,
+  librarySql,
+  lockLibraries,
+  sameLibrary,
+  visibleTo,
+} from "@/lib/library/scope";
 
 import {
   type CreateFolderInput,
   FOLDER_LIMITS,
   type FolderDeleteOption,
   type MoveFolderInput,
+  type MoveFolderToLibraryInput,
 } from "./schemas";
 
 // Data access for folders. Like the prompt service, every function takes the
-// owner's user ID and only touches that user's folders, so another user's
-// folder is simply "not found".
+// signed-in user's ID and only touches folders they can see: their own
+// library's and their workspaces' (see src/lib/library/scope.ts). Any other
+// folder is simply "not found". A folder's subfolders and prompts are always
+// in its library; moving a folder to another library is in
+// src/lib/library/move.ts.
 
 export class FolderNotFoundError extends Error {
   constructor() {
@@ -61,23 +76,49 @@ const folderSelect = {
 type Tx = Prisma.TransactionClient;
 
 /**
- * Runs `change` in a transaction with all of the owner's folders loaded. It
- * first takes a lock for the owner's folders, so changes to one user's folders
- * happen one at a time: two moves can't both pass the loop check and then make
- * a loop together, and two creates can't both find a name free.
+ * Runs `change` in a transaction with all of a library's folders loaded. It
+ * first takes a lock for the library's folders, so changes to them happen
+ * one at a time: two moves can't both pass the loop check and then make a
+ * loop together, and two creates can't both find a name free.
  */
 async function changeFolders<T>(
-  ownerId: string,
+  library: Library,
   change: (tx: Tx, folders: FolderRow[]) => Promise<T>,
 ): Promise<T> {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`folders:${ownerId}`}, 0))`;
+    await lockLibraries(tx, "folders", library);
     const folders = await tx.folder.findMany({
-      where: { ownerId },
+      where: library,
       select: folderSelect,
     });
     return change(tx, folders);
   });
+}
+
+/**
+ * The library of a folder the user can see, or null. If the folder moves to
+ * another library before changeFolders takes the lock, it isn't among the
+ * folders loaded there, so it's "not found" then.
+ */
+async function libraryOfFolder(
+  userId: string,
+  id: string,
+): Promise<Library | null> {
+  const folder = await prisma.folder.findFirst({
+    where: { id, ...visibleTo(userId) },
+    select: librarySelect,
+  });
+  return folder ? libraryOf(folder) : null;
+}
+
+/** Like libraryOfFolder, but throws FolderNotFoundError. */
+async function requireFolderLibrary(
+  userId: string,
+  id: string,
+): Promise<Library> {
+  const library = await libraryOfFolder(userId, id);
+  if (!library) throw new FolderNotFoundError();
+  return library;
 }
 
 function findFolder(folders: FolderRow[], id: string): FolderRow {
@@ -164,24 +205,43 @@ async function saveOrder(
   }
 }
 
-/** One of the owner's folders, or null if it doesn't exist or isn't theirs. */
+/** A folder the user can see, or null. */
 export async function getFolder(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<FolderDTO | null> {
   return prisma.folder.findFirst({
-    where: { id, ownerId },
+    where: { id, ...visibleTo(userId) },
     select: folderSelect,
   });
 }
 
-/** Creates a folder at the end of its parent's folders. */
+/**
+ * Creates a folder at the end of its parent's folders. It goes in its parent
+ * folder's library; at the top level, in the workspace `workspaceId` names,
+ * or the user's own library. Throws WorkspaceNotFoundError for a workspace
+ * the user isn't in.
+ */
 export async function createFolder(
-  ownerId: string,
+  userId: string,
   input: CreateFolderInput,
 ): Promise<FolderDTO> {
   const parentId = input.parentId ?? null;
-  return changeFolders(ownerId, async (tx, folders) => {
+  let library: Library;
+  if (parentId === null) {
+    library = await libraryFor(userId, input.workspaceId);
+  } else {
+    const parentLibrary = await libraryOfFolder(userId, parentId);
+    if (
+      !parentLibrary ||
+      (input.workspaceId != null &&
+        parentLibrary.workspaceId !== input.workspaceId)
+    ) {
+      throw new FolderRuleError("parentId", "That folder doesn't exist.");
+    }
+    library = parentLibrary;
+  }
+  return changeFolders(library, async (tx, folders) => {
     findParent(folders, parentId);
     const depth = parentId ? folderDepth(folders, parentId) + 1 : 1;
     assertDepthAllowed(depth, "parentId");
@@ -190,7 +250,8 @@ export async function createFolder(
     const last = siblingsIn(folders, parentId).at(-1);
     return tx.folder.create({
       data: {
-        ownerId,
+        ...library,
+        createdById: userId,
         name: input.name,
         parentId,
         sortOrder: last ? last.sortOrder + 1 : 0,
@@ -202,11 +263,12 @@ export async function createFolder(
 
 /** Renames a folder. Changing only the case of its name is allowed. */
 export async function renameFolder(
-  ownerId: string,
+  userId: string,
   id: string,
   name: string,
 ): Promise<FolderDTO> {
-  return changeFolders(ownerId, async (tx, folders) => {
+  const library = await requireFolderLibrary(userId, id);
+  return changeFolders(library, async (tx, folders) => {
     const folder = findFolder(folders, id);
     assertNameFree(folders, {
       name,
@@ -216,7 +278,7 @@ export async function renameFolder(
     });
     if (folder.name === name) return folder;
     return tx.folder.update({
-      where: { id, ownerId },
+      where: { id },
       data: { name },
       select: folderSelect,
     });
@@ -227,14 +289,17 @@ export async function renameFolder(
  * Moves a folder, with its prompts and subfolders, into another folder or to
  * the top level, at `position` among its new siblings (last if left out). With
  * the same parent and a position, it reorders the folder among its siblings.
- * A folder can't move into itself or one of its own subfolders.
+ * A folder can't move into itself or one of its own subfolders. The parent
+ * must be in the folder's library: moveFolderToLibrary moves a folder to
+ * another one.
  */
 export async function moveFolder(
-  ownerId: string,
+  userId: string,
   id: string,
   { parentId, position }: MoveFolderInput,
 ): Promise<FolderDTO> {
-  return changeFolders(ownerId, async (tx, folders) => {
+  const library = await requireFolderLibrary(userId, id);
+  return changeFolders(library, async (tx, folders) => {
     const folder = findFolder(folders, id);
     findParent(folders, parentId);
     const sameParent = parentId === folder.parentId;
@@ -269,6 +334,73 @@ export async function moveFolder(
   });
 }
 
+/**
+ * Moves a folder, with its subfolders and every prompt in them (the trash
+ * too), to another library: into a workspace, which shares them with its
+ * members, or back to the user's own library (`workspaceId` null). It goes
+ * last in the folder `parentId` there, or at the top level with null. The
+ * folders keep their shape and the prompts their versions; the prompts'
+ * categories and tags become the library's with the same names (see
+ * relocatePrompts). Within one library it's an ordinary move. Throws
+ * WorkspaceNotFoundError for a workspace the user isn't in.
+ */
+export async function moveFolderToLibrary(
+  userId: string,
+  id: string,
+  { workspaceId, parentId }: MoveFolderToLibraryInput,
+): Promise<FolderDTO> {
+  const source = await requireFolderLibrary(userId, id);
+  const target = await libraryFor(userId, workspaceId);
+  if (sameLibrary(source, target)) return moveFolder(userId, id, { parentId });
+
+  return prisma.$transaction(
+    async (tx) => {
+      // Folders first, then categories: see lockLibraries.
+      await lockLibraries(tx, "folders", source, target);
+      await lockLibraries(tx, "categories", target);
+      // Again with the locks held: the user may have left a workspace, or
+      // the folder moved, in the meantime.
+      await libraryFor(userId, workspaceId, tx);
+      const folders = await tx.folder.findMany({
+        where: { ...source, ...visibleTo(userId) },
+        select: folderSelect,
+      });
+      const folder = findFolder(folders, id);
+      const targetFolders = await tx.folder.findMany({
+        where: target,
+        select: folderSelect,
+      });
+      findParent(targetFolders, parentId);
+      const parentDepth = parentId ? folderDepth(targetFolders, parentId) : 0;
+      assertDepthAllowed(parentDepth + subtreeHeight(folders, id), "parentId");
+      assertNameFree(targetFolders, {
+        name: folder.name,
+        parentId,
+        field: "parentId",
+      });
+
+      const last = siblingsIn(targetFolders, parentId).at(-1);
+      const sortOrder = last ? last.sortOrder + 1 : 0;
+      const subfolders = descendantIds(folders, id);
+      await tx.folder.update({
+        where: { id },
+        data: { ...target, parentId, sortOrder },
+      });
+      await tx.folder.updateMany({
+        where: { id: { in: subfolders } },
+        data: target,
+      });
+      const prompts = await tx.prompt.findMany({
+        where: { folderId: { in: [id, ...subfolders] } },
+        select: relocatedPromptSelect,
+      });
+      await relocatePrompts(tx, userId, prompts, target);
+      return { ...folder, parentId, sortOrder };
+    },
+    { timeout: 60_000 },
+  );
+}
+
 /** What deleting a folder did with its contents. */
 export type DeleteFolderResult = {
   contents: FolderDeleteOption;
@@ -289,11 +421,12 @@ export type DeleteFolderResult = {
  * deleted too.
  */
 export async function deleteFolder(
-  ownerId: string,
+  userId: string,
   id: string,
   contents: FolderDeleteOption,
 ): Promise<DeleteFolderResult> {
-  return changeFolders(ownerId, async (tx, folders) => {
+  const library = await requireFolderLibrary(userId, id);
+  return changeFolders(library, async (tx, folders) => {
     const folder = findFolder(folders, id);
     // Like moving a prompt to the trash, neither option counts as editing the
     // prompts, so both use raw SQL to leave updatedAt alone (see the prompt
@@ -302,11 +435,11 @@ export async function deleteFolder(
       const ids = [id, ...descendantIds(folders, id)];
       const prompts = await tx.$executeRaw`
         UPDATE "Prompt" SET "deletedAt" = now() AT TIME ZONE 'UTC'
-        WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+        WHERE ${librarySql(library)} AND "deletedAt" IS NULL
           AND "folderId" IN (${Prisma.join(ids)})`;
       // One statement, so the parent links are only checked once the whole
       // branch is gone. The trashed prompts end up in no folder.
-      await tx.folder.deleteMany({ where: { ownerId, id: { in: ids } } });
+      await tx.folder.deleteMany({ where: { ...library, id: { in: ids } } });
       return { contents, subfolders: ids.length - 1, prompts };
     }
 
@@ -337,11 +470,11 @@ export async function deleteFolder(
     const [moved] = await tx.$queryRaw<{ prompts: number }[]>`
       WITH moved AS (
         UPDATE "Prompt" SET "folderId" = ${parentId}
-        WHERE "ownerId" = ${ownerId} AND "folderId" = ${id}
+        WHERE ${librarySql(library)} AND "folderId" = ${id}
         RETURNING "deletedAt"
       )
       SELECT count(*)::int AS "prompts" FROM moved WHERE "deletedAt" IS NULL`;
-    await tx.folder.delete({ where: { id, ownerId } });
+    await tx.folder.delete({ where: { id } });
     return {
       contents,
       subfolders: children.length,
@@ -351,12 +484,21 @@ export async function deleteFolder(
 }
 
 /**
- * The owner's folders as a nested tree for the sidebar, each with the number
- * of prompts in it (not counting the trash). One query.
+ * A library's folders as a nested tree for the sidebar, each with the number
+ * of prompts in it (not counting the trash): the user's own, or a
+ * workspace's they're in. Throws WorkspaceNotFoundError otherwise.
  */
-export async function getFolderTree(ownerId: string): Promise<FolderNode[]> {
+export async function getFolderTree(
+  userId: string,
+  workspaceId: string | null = null,
+): Promise<FolderNode[]> {
+  return folderTreeOf(await libraryFor(userId, workspaceId));
+}
+
+/** A library's folder tree. One query. */
+async function folderTreeOf(library: Library): Promise<FolderNode[]> {
   const rows = await prisma.folder.findMany({
-    where: { ownerId },
+    where: library,
     select: {
       ...folderSelect,
       _count: { select: { prompts: { where: { deletedAt: null } } } },
@@ -378,26 +520,38 @@ export type FolderDetails = {
   trail: FolderCrumb[];
   /** The folder and every folder inside it, for "include subfolders". */
   ids: string[];
+  /** The workspace the folder is in, or null for the user's own library. */
+  workspaceId: string | null;
 };
 
-/** A folder's details for its page, or null if it isn't the owner's. One query. */
+/** A folder's details for its page, or null if the user can't see it. */
 export async function getFolderDetails(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<FolderDetails | null> {
-  const path = findFolderPath(await getFolderTree(ownerId), id);
+  const library = await libraryOfFolder(userId, id);
+  if (!library) return null;
+  const path = findFolderPath(await folderTreeOf(library), id);
   const folder = path.at(-1);
   if (!folder) return null;
   return {
     folder,
     trail: path.map((node) => ({ id: node.id, name: node.name })),
     ids: treeIds([folder]),
+    workspaceId: library.workspaceId,
   };
 }
 
-/** How many of the owner's prompts aren't in any folder, leaving out the trash. */
-export async function countUnfiledPrompts(ownerId: string): Promise<number> {
+/**
+ * How many of a library's prompts aren't in any folder, leaving out the
+ * trash. Throws WorkspaceNotFoundError for a workspace the user isn't in.
+ */
+export async function countUnfiledPrompts(
+  userId: string,
+  workspaceId: string | null = null,
+): Promise<number> {
+  const library = await libraryFor(userId, workspaceId);
   return prisma.prompt.count({
-    where: { ownerId, folderId: null, deletedAt: null },
+    where: { ...library, folderId: null, deletedAt: null },
   });
 }

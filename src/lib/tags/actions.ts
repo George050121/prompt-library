@@ -37,11 +37,11 @@ export async function renameTagAction(
   id: string,
   input: unknown,
 ): Promise<ActionResult<TagDTO>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = renameTagSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   try {
-    const tag = await service.renameTag(ownerId, id, parsed.data.name);
+    const tag = await service.renameTag(userId, id, parsed.data.name);
     refresh();
     return { ok: true, data: tag };
   } catch (error) {
@@ -54,11 +54,11 @@ export async function mergeTagsAction(
   id: string,
   input: unknown,
 ): Promise<ActionResult<{ prompts: number }>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const parsed = mergeTagsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   try {
-    const result = await service.mergeTags(ownerId, id, parsed.data.targetId);
+    const result = await service.mergeTags(userId, id, parsed.data.targetId);
     refresh();
     return { ok: true, data: result };
   } catch (error) {
@@ -70,9 +70,9 @@ export async function mergeTagsAction(
 export async function deleteTagAction(
   id: string,
 ): Promise<ActionResult<{ prompts: number }>> {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   try {
-    const result = await service.deleteTag(ownerId, id);
+    const result = await service.deleteTag(userId, id);
     refresh();
     return { ok: true, data: result };
   } catch (error) {

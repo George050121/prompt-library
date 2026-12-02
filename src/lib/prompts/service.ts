@@ -7,6 +7,18 @@ import {
   folderOptions,
   folderTrail,
 } from "@/lib/folder-tree";
+import { relocatedPromptSelect, relocatePrompts } from "@/lib/library/relocate";
+import {
+  type Library,
+  libraryFor,
+  libraryOf,
+  librarySelect,
+  librarySql,
+  lockLibraries,
+  sameLibrary,
+  visibleTo,
+  visibleToSql,
+} from "@/lib/library/scope";
 import { searchWords } from "@/lib/search";
 import { tagIdsForNames } from "@/lib/tags/service";
 
@@ -21,9 +33,13 @@ import {
 } from "./schemas";
 import { TRASH_DAYS, trashCutoff } from "./trash";
 
-// Data access for prompts. Every function takes the owner's user ID and only
-// ever touches that user's rows, so another user's prompt is simply "not found".
-// Callers get the ID from requireUser(); see queries.ts and actions.ts.
+// Data access for prompts. Every function takes the signed-in user's ID and
+// only ever touches prompts they can see: their own library's and their
+// workspaces' (see src/lib/library/scope.ts). Any other prompt is simply
+// "not found". Callers get the ID from requireUser(); see queries.ts and
+// actions.ts. A prompt's folder, category and tags are always in the
+// prompt's library; moving prompts to another library is in
+// src/lib/library/move.ts.
 
 export class PromptNotFoundError extends Error {
   constructor() {
@@ -32,7 +48,8 @@ export class PromptNotFoundError extends Error {
   }
 }
 
-// A folder, category or tag ID that doesn't exist or belongs to someone else.
+// A folder, category or tag ID that doesn't exist, that the user can't see,
+// or that's in another library than the prompt.
 export class InvalidReferenceError extends Error {
   constructor(
     readonly field: "folderId" | "categoryId" | "tagIds",
@@ -43,28 +60,39 @@ export class InvalidReferenceError extends Error {
   }
 }
 
-const promptInclude = {
-  folder: { select: { id: true, name: true } },
-  category: { select: { id: true, name: true, color: true } },
-  tags: {
-    select: { tag: { select: { id: true, name: true } } },
-    orderBy: { tag: { name: "asc" } },
-  },
-  _count: { select: { versions: true } },
-} satisfies Prisma.PromptInclude;
+/** What a prompt comes with, for the user looking at it. */
+function promptInclude(userId: string) {
+  return {
+    folder: { select: { id: true, name: true } },
+    category: { select: { id: true, name: true, color: true } },
+    tags: {
+      select: { tag: { select: { id: true, name: true } } },
+      orderBy: { tag: { name: "asc" } },
+    },
+    _count: { select: { versions: true } },
+    // Their own star, if they starred it.
+    favorites: { where: { userId }, select: { userId: true } },
+  } satisfies Prisma.PromptInclude;
+}
 
-type PromptRow = Prisma.PromptGetPayload<{ include: typeof promptInclude }>;
+type PromptRow = Prisma.PromptGetPayload<{
+  include: ReturnType<typeof promptInclude>;
+}>;
 
 // What the app passes around: no owner ID or soft-delete field.
 export type PromptDTO = {
   id: string;
+  /** The workspace it's in, or null for the user's own library. */
+  workspaceId: string | null;
   title: string;
   body: string;
   description: string | null;
   folder: { id: string; name: string } | null;
   category: { id: string; name: string; color: string } | null;
   tags: { id: string; name: string }[];
+  /** Whether the user looking at it starred it. Favorites are personal. */
   isFavorite: boolean;
+  /** Copies and test runs, by anyone who can see it. */
   usageCount: number;
   lastUsedAt: Date | null;
   versionCount: number;
@@ -75,13 +103,14 @@ export type PromptDTO = {
 function toDTO(row: PromptRow): PromptDTO {
   return {
     id: row.id,
+    workspaceId: row.workspaceId,
     title: row.title,
     body: row.body,
     description: row.description,
     folder: row.folder,
     category: row.category,
     tags: row.tags.map(({ tag }) => tag),
-    isFavorite: row.isFavorite,
+    isFavorite: row.favorites.length > 0,
     usageCount: row.usageCount,
     lastUsedAt: row.lastUsedAt,
     versionCount: row._count.versions,
@@ -119,9 +148,16 @@ export async function addVersion(
   return { id, version };
 }
 
-async function assertReferencesOwned(
+const MISSING = {
+  folderId: "That folder doesn't exist.",
+  categoryId: "That category doesn't exist.",
+  tagIds: "One or more tags don't exist.",
+} as const;
+
+/** Checks that the folder, category and tags are in the library. */
+async function assertReferencesIn(
   tx: Tx,
-  ownerId: string,
+  library: Library,
   refs: {
     folderId?: string | null;
     categoryId?: string | null;
@@ -130,24 +166,21 @@ async function assertReferencesOwned(
 ) {
   if (refs.folderId) {
     const found = await tx.folder.count({
-      where: { id: refs.folderId, ownerId },
+      where: { id: refs.folderId, ...library },
     });
-    if (!found)
-      throw new InvalidReferenceError("folderId", "That folder doesn't exist.");
+    if (!found) throw new InvalidReferenceError("folderId", MISSING.folderId);
   }
   if (refs.categoryId) {
     const found = await tx.category.count({
-      where: { id: refs.categoryId, ownerId },
+      where: { id: refs.categoryId, ...library },
     });
-    if (!found)
-      throw new InvalidReferenceError(
-        "categoryId",
-        "That category doesn't exist.",
-      );
+    if (!found) {
+      throw new InvalidReferenceError("categoryId", MISSING.categoryId);
+    }
   }
   if (refs.tagIds?.length) {
     const found = await tx.tag.count({
-      where: { id: { in: refs.tagIds }, ownerId },
+      where: { id: { in: refs.tagIds }, ...library },
     });
     if (found !== refs.tagIds.length) {
       throw new InvalidReferenceError(
@@ -159,16 +192,43 @@ async function assertReferencesOwned(
 }
 
 /**
+ * The library of a folder, category or tag the user can see, for changes
+ * that go by it. Throws InvalidReferenceError if they can't see it.
+ */
+async function libraryOfReference(
+  tx: Tx,
+  userId: string,
+  field: keyof typeof MISSING,
+  id: string,
+): Promise<Library> {
+  const where = { id, ...visibleTo(userId) };
+  const row =
+    field === "folderId"
+      ? await tx.folder.findFirst({ where, select: librarySelect })
+      : field === "categoryId"
+        ? await tx.category.findFirst({ where, select: librarySelect })
+        : await tx.tag.findFirst({ where, select: librarySelect });
+  if (!row) throw new InvalidReferenceError(field, MISSING[field]);
+  return libraryOf(row);
+}
+
+/**
  * A prompt's tag IDs with the tags typed by name added, creating the ones the
- * owner doesn't have yet. Still at most the tag limit.
+ * library doesn't have yet. Still at most the tag limit.
  */
 async function withNewTags(
   tx: Tx,
-  ownerId: string,
+  library: Library,
+  userId: string,
   tagIds: string[],
   input: { newTags?: string[] },
 ): Promise<string[]> {
-  const created = await tagIdsForNames(tx, ownerId, input.newTags ?? []);
+  const created = await tagIdsForNames(
+    tx,
+    library,
+    input.newTags ?? [],
+    userId,
+  );
   const all = [...new Set([...tagIds, ...created])];
   if (all.length > PROMPT_LIMITS.tags) {
     throw new InvalidReferenceError(
@@ -179,24 +239,76 @@ async function withNewTags(
   return all;
 }
 
-/** Creates a prompt and its first version. */
+/** Stars a prompt for the user, or unstars it. */
+async function saveFavorite(
+  tx: Tx,
+  userId: string,
+  promptId: string,
+  isFavorite: boolean,
+) {
+  if (isFavorite) {
+    await tx.promptFavorite.createMany({
+      data: [{ userId, promptId }],
+      skipDuplicates: true,
+    });
+  } else {
+    await tx.promptFavorite.deleteMany({ where: { userId, promptId } });
+  }
+}
+
+/**
+ * The library a new prompt goes in: its folder's, or else the workspace
+ * `workspaceId` names, or else the user's own. Throws InvalidReferenceError
+ * for a folder they can't see, or one in another workspace than
+ * `workspaceId`, and WorkspaceNotFoundError for a workspace they aren't in.
+ */
+async function libraryForNewPrompt(
+  tx: Tx,
+  userId: string,
+  input: { folderId?: string | null; workspaceId?: string | null },
+): Promise<Library> {
+  if (!input.folderId) return libraryFor(userId, input.workspaceId, tx);
+  const library = await libraryOfReference(
+    tx,
+    userId,
+    "folderId",
+    input.folderId,
+  );
+  if (input.workspaceId != null && library.workspaceId !== input.workspaceId) {
+    throw new InvalidReferenceError("folderId", MISSING.folderId);
+  }
+  return library;
+}
+
+/**
+ * Creates a prompt and its first version, in its folder's library, or else
+ * in the workspace `workspaceId` names, or else the user's own library.
+ */
 export async function createPrompt(
-  ownerId: string,
+  userId: string,
   input: CreatePromptInput,
 ): Promise<PromptDTO> {
   return prisma.$transaction(async (tx) => {
-    await assertReferencesOwned(tx, ownerId, input);
-    const tagIds = await withNewTags(tx, ownerId, input.tagIds ?? [], input);
+    const library = await libraryForNewPrompt(tx, userId, input);
+    await assertReferencesIn(tx, library, input);
+    const tagIds = await withNewTags(
+      tx,
+      library,
+      userId,
+      input.tagIds ?? [],
+      input,
+    );
 
     const row = await tx.prompt.create({
       data: {
-        ownerId,
+        ...library,
+        createdById: userId,
         title: input.title,
         body: input.body,
         description: input.description ?? null,
         folderId: input.folderId ?? null,
         categoryId: input.categoryId ?? null,
-        isFavorite: input.isFavorite ?? false,
+        ...(input.isFavorite && { favorites: { create: { userId } } }),
         versions: {
           create: {
             version: 1,
@@ -208,22 +320,33 @@ export async function createPrompt(
         },
         tags: { create: tagIds.map((tagId) => ({ tagId })) },
       },
-      include: promptInclude,
+      include: promptInclude(userId),
     });
     return toDTO(row);
   });
 }
 
-/** One prompt, or null if it doesn't exist, isn't the owner's, or is in the trash. */
+/**
+ * One prompt, or null if it doesn't exist, the user can't see it, or it's in
+ * the trash.
+ */
 export async function getPrompt(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<PromptDTO | null> {
   const row = await prisma.prompt.findFirst({
-    where: { id, ownerId, deletedAt: null },
-    include: promptInclude,
+    where: { id, deletedAt: null, ...visibleTo(userId) },
+    include: promptInclude(userId),
   });
   return row ? toDTO(row) : null;
+}
+
+/** The library of a prompt the user can see. */
+function libraryOfPrompt(userId: string, prompt: PromptDTO): Library {
+  // Only its owner can see a prompt in someone's own library.
+  return prompt.workspaceId !== null
+    ? { ownerId: null, workspaceId: prompt.workspaceId }
+    : { ownerId: userId, workspaceId: null };
 }
 
 /** A prompt and the folders above it, for the prompt's page. */
@@ -234,17 +357,17 @@ export type PromptDetails = {
 };
 
 export async function getPromptDetails(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<PromptDetails | null> {
-  const [prompt, folders] = await Promise.all([
-    getPrompt(ownerId, id),
-    prisma.folder.findMany({
-      where: { ownerId },
-      select: { id: true, name: true, parentId: true },
-    }),
-  ]);
+  const prompt = await getPrompt(userId, id);
   if (!prompt) return null;
+  const folders = prompt.folder
+    ? await prisma.folder.findMany({
+        where: libraryOfPrompt(userId, prompt),
+        select: { id: true, name: true, parentId: true },
+      })
+    : [];
   return {
     prompt,
     folderTrail: prompt.folder ? folderTrail(folders, prompt.folder.id) : [],
@@ -259,17 +382,18 @@ export function copyTitle(title: string): string {
 }
 
 /**
- * Copies a prompt into a new one with the same text, description, folder,
- * category and tags. The copy starts its own history at version 1, isn't a
- * favorite, and has no usage yet.
+ * Copies a prompt into a new one in the same library, with the same text,
+ * description, folder, category and tags. The copy starts its own history at
+ * version 1, isn't a favorite, and has no usage yet.
  */
 export async function duplicatePrompt(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<PromptDTO> {
-  const original = await getPrompt(ownerId, id);
+  const original = await getPrompt(userId, id);
   if (!original) throw new PromptNotFoundError();
-  return createPrompt(ownerId, {
+  return createPrompt(userId, {
+    workspaceId: original.workspaceId,
     title: copyTitle(original.title),
     body: original.body,
     description: original.description,
@@ -284,21 +408,24 @@ export async function duplicatePrompt(
  * Updates the fields that are present in `input`. A new version is saved only
  * when the title or body actually changes; moving, tagging or starring a prompt
  * doesn't create one. With `optimizationId`, a new version also accepts that
- * optimization run if it's still pending, and is marked as optimized.
+ * optimization run if it's still pending, and is marked as optimized. The
+ * folder, category and tags must be in the prompt's library. Starring it
+ * stars it only for the user.
  */
 export async function updatePrompt(
-  ownerId: string,
+  userId: string,
   id: string,
   input: UpdatePromptInput,
 ): Promise<PromptDTO> {
   return prisma.$transaction(async (tx) => {
     const existing = await tx.prompt.findFirst({
-      where: { id, ownerId, deletedAt: null },
-      select: { title: true, body: true },
+      where: { id, deletedAt: null, ...visibleTo(userId) },
+      select: { title: true, body: true, ...librarySelect },
     });
     if (!existing) throw new PromptNotFoundError();
+    const library = libraryOf(existing);
 
-    await assertReferencesOwned(tx, ownerId, input);
+    await assertReferencesIn(tx, library, input);
 
     const title = input.title ?? existing.title;
     const body = input.body ?? existing.body;
@@ -312,7 +439,6 @@ export async function updatePrompt(
             where: {
               id: input.optimizationId,
               promptId: id,
-              ownerId,
               status: "PENDING",
             },
             data: { status: "ACCEPTED" },
@@ -342,11 +468,15 @@ export async function updatePrompt(
             select: { tagId: true },
           })
         ).map((tag) => tag.tagId);
-      const tagIds = await withNewTags(tx, ownerId, current, input);
+      const tagIds = await withNewTags(tx, library, userId, current, input);
       await tx.promptTag.deleteMany({ where: { promptId: id } });
       await tx.promptTag.createMany({
         data: tagIds.map((tagId) => ({ promptId: id, tagId })),
       });
+    }
+
+    if (input.isFavorite !== undefined) {
+      await saveFavorite(tx, userId, id, input.isFavorite);
     }
 
     const row = await tx.prompt.update({
@@ -357,9 +487,8 @@ export async function updatePrompt(
         description: input.description,
         folderId: input.folderId,
         categoryId: input.categoryId,
-        isFavorite: input.isFavorite,
       },
-      include: promptInclude,
+      include: promptInclude(userId),
     });
     return toDTO(row);
   });
@@ -400,18 +529,18 @@ export type PromptHistory = {
 
 /**
  * A prompt's versions, with the text of the one being looked at and of the
- * one it's compared with. Null if the prompt isn't the owner's or is in the
- * trash. A version number that doesn't exist falls back to the current
+ * one it's compared with. Null if the user can't see the prompt or it's in
+ * the trash. A version number that doesn't exist falls back to the current
  * version, or to no comparison.
  */
 export async function getPromptHistory(
-  ownerId: string,
+  userId: string,
   promptId: string,
   { version, compare }: { version?: number; compare?: number } = {},
 ): Promise<PromptHistory | null> {
   const [prompt, versions] = await Promise.all([
     prisma.prompt.findFirst({
-      where: { id: promptId, ownerId, deletedAt: null },
+      where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
       select: { id: true, title: true, body: true },
     }),
     prisma.promptVersion.findMany({
@@ -462,13 +591,13 @@ export async function getPromptHistory(
  * Returns the number of the version that's now current.
  */
 export async function restoreVersion(
-  ownerId: string,
+  userId: string,
   promptId: string,
   version: number,
 ): Promise<{ version: number; restored: boolean }> {
   return prisma.$transaction(async (tx) => {
     const prompt = await tx.prompt.findFirst({
-      where: { id: promptId, ownerId, deletedAt: null },
+      where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
       select: { title: true, body: true },
     });
     const old = prompt
@@ -512,27 +641,24 @@ export async function restoreVersion(
 // field on every update. Times are taken in UTC, like Prisma stores them.
 
 /** Moves a prompt to the trash (soft delete). */
-export async function deletePrompt(ownerId: string, id: string): Promise<void> {
+export async function deletePrompt(userId: string, id: string): Promise<void> {
   const count = await prisma.$executeRaw`
     UPDATE "Prompt"
     SET "deletedAt" = now() AT TIME ZONE 'UTC'
-    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+    WHERE "id" = ${id} AND ${visibleToSql(userId)} AND "deletedAt" IS NULL
   `;
   if (count === 0) throw new PromptNotFoundError();
 }
 
 /**
- * Takes a prompt out of the trash. Throws if it isn't in the owner's trash,
- * including when it has been there longer than TRASH_DAYS.
+ * Takes a prompt out of the trash. Throws if it isn't in a trash the user can
+ * see, including when it has been there longer than TRASH_DAYS.
  */
-export async function restorePrompt(
-  ownerId: string,
-  id: string,
-): Promise<void> {
+export async function restorePrompt(userId: string, id: string): Promise<void> {
   const count = await prisma.$executeRaw`
     UPDATE "Prompt"
     SET "deletedAt" = NULL
-    WHERE "id" = ${id} AND "ownerId" = ${ownerId}
+    WHERE "id" = ${id} AND ${visibleToSql(userId)}
       AND "deletedAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${TRASH_DAYS}::int)
   `;
   if (count === 0) throw new PromptNotFoundError();
@@ -547,13 +673,19 @@ export type TrashItem = {
   deletedAt: Date;
 };
 
-/** The owner's trash, most recently deleted first. */
+/**
+ * A library's trash, most recently deleted first: the user's own, or a
+ * workspace's they're in, which every member sees. Throws
+ * WorkspaceNotFoundError otherwise.
+ */
 export async function listTrash(
-  ownerId: string,
+  userId: string,
+  workspaceId: string | null = null,
   now: Date = new Date(),
 ): Promise<TrashItem[]> {
+  const library = await libraryFor(userId, workspaceId);
   const rows = await prisma.prompt.findMany({
-    where: { ownerId, deletedAt: { gte: trashCutoff(now) } },
+    where: { ...library, deletedAt: { gte: trashCutoff(now) } },
     orderBy: [{ deletedAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
@@ -578,17 +710,17 @@ export async function listTrash(
  * works on prompts already in the trash, so nothing is lost in one step.
  */
 export async function deletePromptForever(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<void> {
   const { count } = await prisma.prompt.deleteMany({
-    where: { id, ownerId, deletedAt: { not: null } },
+    where: { id, deletedAt: { not: null }, ...visibleTo(userId) },
   });
   if (count === 0) throw new PromptNotFoundError();
 }
 
 /**
- * Deletes, for every user, the prompts that have been in the trash longer
+ * Deletes, in every library, the prompts that have been in the trash longer
  * than TRASH_DAYS. Run daily by the cron job. Returns how many it deleted.
  */
 export async function purgeExpiredTrash(
@@ -601,14 +733,14 @@ export async function purgeExpiredTrash(
 }
 
 /**
- * Counts a use of a prompt (a copy, and later a test run): one more use, and
- * the time of it, for the "Most used" and "Recently used" sorts. Using isn't
- * editing, so this leaves updatedAt alone and the prompt keeps its place in
- * the "Last updated" sort. That's why it's raw SQL: Prisma sets an @updatedAt
- * field on every update.
+ * Counts a use of a prompt (a copy or a test run): one more use, and the
+ * time of it, for the "Most used" and "Recently used" sorts. A workspace's
+ * prompt counts everyone's uses. Using isn't editing, so this leaves
+ * updatedAt alone and the prompt keeps its place in the "Last updated" sort.
+ * That's why it's raw SQL: Prisma sets an @updatedAt field on every update.
  */
 export async function recordPromptUse(
-  ownerId: string,
+  userId: string,
   id: string,
 ): Promise<void> {
   // The columns have no time zone and Prisma keeps them in UTC, so the
@@ -617,26 +749,29 @@ export async function recordPromptUse(
     UPDATE "Prompt"
     SET "usageCount" = "usageCount" + 1,
         "lastUsedAt" = now() AT TIME ZONE 'UTC'
-    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+    WHERE "id" = ${id} AND ${visibleToSql(userId)} AND "deletedAt" IS NULL
   `;
   if (count === 0) throw new PromptNotFoundError();
 }
 
 /**
- * Stars or unstars a prompt (not in the trash). Starring isn't editing, so
- * like copying, this leaves updatedAt alone and the prompt keeps its place in
- * the "Last updated" sort.
+ * Stars or unstars a prompt (not in the trash) for the user. Favorites are
+ * personal: a teammate's star doesn't show for them. Starring isn't editing,
+ * so the prompt keeps its place in the "Last updated" sort.
  */
 export async function setPromptFavorite(
-  ownerId: string,
+  userId: string,
   id: string,
   isFavorite: boolean,
 ): Promise<void> {
-  const count = await prisma.$executeRaw`
-    UPDATE "Prompt" SET "isFavorite" = ${isFavorite}
-    WHERE "id" = ${id} AND "ownerId" = ${ownerId} AND "deletedAt" IS NULL
-  `;
-  if (count === 0) throw new PromptNotFoundError();
+  await prisma.$transaction(async (tx) => {
+    const prompt = await tx.prompt.findFirst({
+      where: { id, deletedAt: null, ...visibleTo(userId) },
+      select: { id: true },
+    });
+    if (!prompt) throw new PromptNotFoundError();
+    await saveFavorite(tx, userId, id, isFavorite);
+  });
 }
 
 const lastUsed = { lastUsedAt: { sort: "desc", nulls: "last" } } as const;
@@ -701,13 +836,17 @@ export type PromptPage = {
 };
 
 /**
- * A page of the owner's prompts (not in the trash), filtered and sorted, or
- * with a search, the best matches first whatever the sort.
+ * A page of a library's prompts (not in the trash), filtered and sorted, or
+ * with a search, the best matches first whatever the sort. The library is
+ * the user's own, or a workspace's they're in; otherwise it throws
+ * WorkspaceNotFoundError.
  */
 export async function listPrompts(
-  ownerId: string,
+  userId: string,
   params: ListPromptsParams,
+  workspaceId: string | null = null,
 ): Promise<PromptPage> {
+  const library = await libraryFor(userId, workspaceId);
   const filters: Prisma.PromptWhereInput = {
     ...(params.folderId !== undefined && { folderId: params.folderId }),
     ...(params.folderIds && { folderId: { in: params.folderIds } }),
@@ -716,17 +855,17 @@ export async function listPrompts(
       (params.tagMatch === "all"
         ? { AND: params.tagIds.map((tagId) => ({ tags: { some: { tagId } } })) }
         : { tags: { some: { tagId: { in: params.tagIds } } } })),
-    ...(params.favoritesOnly && { isFavorite: true }),
+    ...(params.favoritesOnly && { favorites: { some: { userId } } }),
   };
   const where: Prisma.PromptWhereInput = {
-    ownerId,
+    ...library,
     deletedAt: null,
     ...filters,
   };
 
   const words = searchWords(params.search ?? "");
   if (words.length > 0) {
-    return searchPrompts(ownerId, params, words, {
+    return searchPrompts(userId, library, params, words, {
       where,
       filtered: Object.keys(filters).length > 0,
     });
@@ -741,7 +880,7 @@ export async function listPrompts(
       orderBy: orderBy[params.sort],
       skip: (params.page - 1) * params.pageSize,
       take: params.pageSize,
-      include: promptInclude,
+      include: promptInclude(userId),
     }),
     prisma.prompt.count({ where }),
   ]);
@@ -799,12 +938,13 @@ function searchQuery(words: string[]): Prisma.Sql {
 }
 
 /**
- * A page of the owner's prompts that match a search, best match first: by
+ * A page of a library's prompts that match a search, best match first: by
  * rank (title matches count most, then tags and description, then body), then
  * the most recently updated.
  */
 async function searchPrompts(
-  ownerId: string,
+  userId: string,
+  library: Library,
   params: ListPromptsParams,
   words: string[],
   { where, filtered }: { where: Prisma.PromptWhereInput; filtered: boolean },
@@ -827,7 +967,7 @@ async function searchPrompts(
 
   const query = searchQuery(words);
   const matching = Prisma.sql`
-    p."ownerId" = ${ownerId} AND p."deletedAt" IS NULL
+    ${librarySql(library, "p")} AND p."deletedAt" IS NULL
     AND p."searchVector" @@ query.every_word
     ${ids ? Prisma.sql`AND p."id" = ANY(${ids}::text[])` : Prisma.empty}`;
 
@@ -861,8 +1001,8 @@ async function searchPrompts(
   if (hits.length === 0) return { ...emptyPage, total };
 
   const rows = await prisma.prompt.findMany({
-    where: { ownerId, id: { in: hits.map((hit) => hit.id) } },
-    include: promptInclude,
+    where: { ...library, id: { in: hits.map((hit) => hit.id) } },
+    include: promptInclude(userId),
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   return {
@@ -877,22 +1017,28 @@ async function searchPrompts(
   };
 }
 
-/** The owner's folders, categories and tags, for the pickers in the prompt form. */
+/**
+ * A library's folders, categories and tags, for the pickers in the prompt
+ * form: the user's own, or a workspace's they're in. Throws
+ * WorkspaceNotFoundError otherwise.
+ */
 export async function getPromptFormOptions(
-  ownerId: string,
+  userId: string,
+  workspaceId: string | null = null,
 ): Promise<PromptFormOptions> {
+  const library = await libraryFor(userId, workspaceId);
   const [folders, categories, tags] = await Promise.all([
     prisma.folder.findMany({
-      where: { ownerId },
+      where: library,
       select: { id: true, name: true, parentId: true, sortOrder: true },
     }),
     prisma.category.findMany({
-      where: { ownerId },
+      where: library,
       select: { id: true, name: true, color: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
     prisma.tag.findMany({
-      where: { ownerId },
+      where: library,
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
@@ -905,40 +1051,103 @@ export async function getPromptFormOptions(
 // ---------------------------------------------------------------------------
 
 // Changes to several prompts at once, from the list's selection or a single
-// prompt's "Move to…". Each one only touches the owner's prompts that aren't in
-// the trash, and returns how many it changed. Filing a prompt away isn't
-// editing it, so like the trash these leave updatedAt alone (raw SQL).
+// prompt's "Move to…". Each one only touches prompts the user can see that
+// aren't in the trash, and returns how many it changed. A folder, category or
+// tag only goes on prompts in its own library; the others are left as they
+// are. Filing a prompt away isn't editing it, so like the trash these leave
+// updatedAt alone (raw SQL).
 
 const idList = (ids: string[]) => Prisma.join(ids);
 
+/**
+ * The prompts a bulk change to `refId` can touch: those in its library, or
+ * with null, every prompt the user can see.
+ */
+async function bulkScope(
+  tx: Tx,
+  userId: string,
+  field: "folderId" | "categoryId",
+  refId: string | null,
+): Promise<Prisma.Sql> {
+  if (refId === null) return visibleToSql(userId);
+  return librarySql(await libraryOfReference(tx, userId, field, refId));
+}
+
 /** Moves prompts into a folder, or out of any folder with null. */
 export async function movePrompts(
-  ownerId: string,
+  userId: string,
   ids: string[],
   folderId: string | null,
 ): Promise<number> {
   return prisma.$transaction(async (tx) => {
-    await assertReferencesOwned(tx, ownerId, { folderId });
+    const scope = await bulkScope(tx, userId, "folderId", folderId);
     return tx.$executeRaw`
       UPDATE "Prompt" SET "folderId" = ${folderId}
-      WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+      WHERE ${scope} AND "deletedAt" IS NULL
         AND "id" IN (${idList(ids)})`;
   });
 }
 
 /** Sets the category of prompts, or clears it with null. */
 export async function setPromptsCategory(
-  ownerId: string,
+  userId: string,
   ids: string[],
   categoryId: string | null,
 ): Promise<number> {
   return prisma.$transaction(async (tx) => {
-    await assertReferencesOwned(tx, ownerId, { categoryId });
+    const scope = await bulkScope(tx, userId, "categoryId", categoryId);
     return tx.$executeRaw`
       UPDATE "Prompt" SET "categoryId" = ${categoryId}
-      WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+      WHERE ${scope} AND "deletedAt" IS NULL
         AND "id" IN (${idList(ids)})`;
   });
+}
+
+/**
+ * Moves prompts to another library, into the folder `folderId` there (null
+ * for none): into a workspace, which shares them with its members, or back
+ * to the user's own library (`workspaceId` null). They keep their versions,
+ * and their category and tags become the library's with the same names (see
+ * relocatePrompts). Prompts already in that library just move to the
+ * folder. Throws WorkspaceNotFoundError for a workspace the user isn't in.
+ */
+export async function movePromptsToLibrary(
+  userId: string,
+  ids: string[],
+  {
+    workspaceId,
+    folderId,
+  }: { workspaceId: string | null; folderId: string | null },
+): Promise<number> {
+  return prisma.$transaction(
+    async (tx) => {
+      const target = await libraryFor(userId, workspaceId, tx);
+      // So the folder can't be deleted meanwhile, and a category this
+      // creates can't clash with another (see lockLibraries).
+      if (folderId !== null) await lockLibraries(tx, "folders", target);
+      await lockLibraries(tx, "categories", target);
+      await assertReferencesIn(tx, target, { folderId });
+      const prompts = await tx.prompt.findMany({
+        where: { id: { in: ids }, deletedAt: null, ...visibleTo(userId) },
+        select: { ...relocatedPromptSelect, ...librarySelect },
+      });
+      const there = prompts.filter((prompt) => sameLibrary(prompt, target));
+      if (there.length > 0) {
+        await tx.$executeRaw`
+          UPDATE "Prompt" SET "folderId" = ${folderId}
+          WHERE "id" IN (${idList(there.map((prompt) => prompt.id))})`;
+      }
+      await relocatePrompts(
+        tx,
+        userId,
+        prompts.filter((prompt) => !sameLibrary(prompt, target)),
+        target,
+        folderId,
+      );
+      return prompts.length;
+    },
+    { timeout: 30_000 },
+  );
 }
 
 export type AddTagResult = {
@@ -952,14 +1161,14 @@ export type AddTagResult = {
 
 /** Adds a tag to prompts that don't have it, up to the tag limit. */
 export async function addTagToPrompts(
-  ownerId: string,
+  userId: string,
   ids: string[],
   tagId: string,
 ): Promise<AddTagResult> {
   return prisma.$transaction(async (tx) => {
-    await assertReferencesOwned(tx, ownerId, { tagIds: [tagId] });
+    const library = await libraryOfReference(tx, userId, "tagIds", tagId);
     const prompts = await tx.prompt.findMany({
-      where: { id: { in: ids }, ownerId, deletedAt: null },
+      where: { id: { in: ids }, ...library, deletedAt: null },
       select: {
         id: true,
         tags: { where: { tagId }, select: { tagId: true } },
@@ -984,22 +1193,22 @@ export async function addTagToPrompts(
 
 /** Moves prompts to the trash. */
 export async function deletePrompts(
-  ownerId: string,
+  userId: string,
   ids: string[],
 ): Promise<number> {
   return prisma.$executeRaw`
     UPDATE "Prompt" SET "deletedAt" = now() AT TIME ZONE 'UTC'
-    WHERE "ownerId" = ${ownerId} AND "deletedAt" IS NULL
+    WHERE ${visibleToSql(userId)} AND "deletedAt" IS NULL
       AND "id" IN (${idList(ids)})`;
 }
 
 /** Takes prompts back out of the trash, if they're still in it. */
 export async function restorePrompts(
-  ownerId: string,
+  userId: string,
   ids: string[],
 ): Promise<number> {
   return prisma.$executeRaw`
     UPDATE "Prompt" SET "deletedAt" = NULL
-    WHERE "ownerId" = ${ownerId} AND "id" IN (${idList(ids)})
+    WHERE ${visibleToSql(userId)} AND "id" IN (${idList(ids)})
       AND "deletedAt" >= (now() AT TIME ZONE 'UTC') - make_interval(days => ${TRASH_DAYS}::int)`;
 }

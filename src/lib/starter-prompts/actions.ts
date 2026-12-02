@@ -17,14 +17,9 @@ import { starterBundleAt } from "./data";
 export async function addStarterPromptsAction(): Promise<
   ActionResult<ImportResult>
 > {
-  const { id: ownerId } = await requireUser();
+  const { id: userId } = await requireUser();
   const now = new Date();
-  const result = await importLibrary(
-    ownerId,
-    starterBundleAt(now),
-    "skip",
-    now,
-  );
+  const result = await importLibrary(userId, starterBundleAt(now), "skip", now);
   refresh();
   return { ok: true, data: result };
 }
