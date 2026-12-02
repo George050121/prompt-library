@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/empty-state";
 import { LibraryFilterBar } from "@/components/prompts/library-filters";
 import { LibrarySkeleton } from "@/components/prompts/library-skeleton";
 import { PromptLibrary } from "@/components/prompts/prompt-library";
+import { AddStarterPromptsButton } from "@/components/starter-prompts/add-starter-prompts-button";
 import { buttonVariants } from "@/components/ui/button";
 import { findFolderPath, treeIds } from "@/lib/folder-tree";
 import { getMyFolderTree } from "@/lib/folders/queries";
@@ -22,6 +23,7 @@ import {
   parseLibrarySearch,
 } from "@/lib/library-params";
 import { getMyPromptFormOptions } from "@/lib/prompts/queries";
+import { STARTER_PROMPT_COUNT } from "@/lib/starter-prompts/data";
 
 export const metadata: Metadata = { title: "All prompts" };
 
@@ -128,12 +130,13 @@ async function AllPrompts({
           <EmptyState
             icon={Library}
             title="Your library is empty"
-            description="Save the prompts you use again and again, and they'll show up here."
+            description={`Start with ${STARTER_PROMPT_COUNT} ready-made prompts for writing, work, coding, learning, planning and job hunting, or add your own.`}
           >
             <div className="flex flex-wrap justify-center gap-2">
-              <Link href="/prompts/new" className={buttonVariants()}>
+              <AddStarterPromptsButton />
+              <Link href="/prompts/new" className={outline}>
                 <Plus data-icon="inline-start" aria-hidden />
-                Create your first prompt
+                Create a prompt
               </Link>
               <Link href="/import" className={outline}>
                 <Upload data-icon="inline-start" aria-hidden />
