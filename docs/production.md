@@ -13,7 +13,7 @@ What to set up before the team relies on the app, and how to check each part. Th
 
 ## Environment variables
 
-[deploy.md](deploy.md#4-set-the-environment-variables) lists every variable, with what to set for production and for previews. Secrets live only in Vercel, marked **Sensitive** so they can't be read back from the dashboard: never in the repository, and never in a `NEXT_PUBLIC_` variable, since those are built into the code browsers download.
+[deploy.md](deploy.md#4-set-the-environment-variables) lists every variable, with what to set for production and for previews. Secrets live only in Vercel, added with the type **Secret** so they can't be read back from the dashboard: never in the repository, and never in a `NEXT_PUBLIC_` variable, since those are built into the code browsers download.
 
 After changing any variable, redeploy: Vercel only applies them to new deployments.
 
@@ -57,10 +57,10 @@ The app doesn't upload source maps, so errors in the browser point into minified
 
 ## Custom domain and HTTPS
 
-1. In Vercel, under **Project → Settings → Domains**, add the domain, and create the DNS records Vercel shows.
+1. In Vercel, on the project's **Domains** page, add the domain, and create the DNS records Vercel shows.
 2. Vercel issues the HTTPS certificate and sends plain HTTP on to HTTPS by itself. The app also tells browsers to always use HTTPS, with `Strict-Transport-Security`.
 3. Set `BETTER_AUTH_URL` to `https://` and the domain, and update the production GitHub OAuth app's two URLs to match.
-4. Under **Settings → Domains**, redirect the `vercel.app` address to the domain, so everyone signs in on one address.
+4. On the same **Domains** page, redirect the `vercel.app` address to the domain, so everyone signs in on one address.
 5. Redeploy, and sign in on the domain to check it.
 
 ## AI usage limits
