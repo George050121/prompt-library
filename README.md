@@ -2,7 +2,20 @@
 
 A web app for saving prompts, organizing them into folders, categories and tags, and improving them with Claude.
 
+![The library: folders, categories and tags in the sidebar, and prompts in a grid](docs/screenshots/01-library.png)
+
 Work is planned in Linear, in the **Prompt Library** team (issue keys `PRO-*`). To deploy it, see [docs/deploy.md](docs/deploy.md); to run it in production, see [docs/production.md](docs/production.md).
+
+## Screenshots
+
+Taken from a local copy filled with the sample data from `npm run db:seed`. The optimization shown is part of that sample data, not real Claude output.
+
+|                                                                                                       |                                                                                                           |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| ![A prompt's page](docs/screenshots/02-prompt-detail.png)<br>A prompt, with its variables highlighted | ![The fill-in dialog](docs/screenshots/03-fill-variables.png)<br>Filling in variables before copying      |
+| ![Version history](docs/screenshots/04-version-compare.png)<br>Comparing two versions                 | ![An optimization](docs/screenshots/05-optimization-review.png)<br>Reviewing what Claude changed, and why |
+| ![A folder's page](docs/screenshots/06-folder.png)<br>A folder, with its subfolders                   | ![The command palette](docs/screenshots/07-command-palette.png)<br>The command palette                    |
+| ![Dark mode](docs/screenshots/08-library-dark.png)<br>Dark mode                                       | <img src="docs/screenshots/09-prompt-mobile.png" alt="A prompt on a phone" width="200"><br>On a phone     |
 
 ## Using Prompt Library
 
