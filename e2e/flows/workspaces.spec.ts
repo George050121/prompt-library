@@ -1,70 +1,23 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { toast } from "../support/library";
-import { expect, test as base } from "../support/fixtures";
-import { E2E_BASE_URL } from "../support/settings";
-import { createTestUser } from "../support/users";
+import {
+  createInviteLink,
+  createWorkspace,
+  expect,
+  joinWorkspace,
+  test,
+  workspaceLinks,
+  workspaceTabs,
+} from "../support/workspaces";
 
 // Workspaces (PRO-49): an admin makes one and invites a teammate, who joins
 // by link. Each test's own user is the admin; teammates and outsiders are
 // more test users, each in a browser of their own.
 
-const test = base.extend<{
-  /**
-   * A page in a new browser, signed in as a new user with this name, or
-   * signed out with null. Its browser closes after the test.
-   */
-  browserFor: (name: string | null) => Promise<Page>;
-}>({
-  // Named `provide`, not `use`, which the React hooks lint rule would take for a hook.
-  browserFor: async ({ browser, db }, provide) => {
-    const contexts: BrowserContext[] = [];
-    await provide(async (name) => {
-      const context = await browser.newContext();
-      contexts.push(context);
-      if (name !== null) {
-        const user = await createTestUser(db, name);
-        await context.addCookies([
-          {
-            ...user.cookie,
-            url: E2E_BASE_URL,
-            httpOnly: true,
-            sameSite: "Lax",
-          },
-        ]);
-      }
-      return context.newPage();
-    });
-    await Promise.all(contexts.map((context) => context.close()));
-  },
-});
-
-const workspaceLinks = (page: Page) =>
-  page.getByRole("navigation", { name: "Workspaces" });
-
-/** Makes a workspace from the sidebar; resolves to its ID once its page opens. */
-async function createWorkspace(page: Page, name: string): Promise<string> {
-  await page.goto("/");
-  await page.getByRole("button", { name: "New workspace" }).click();
-  await page
-    .getByRole("textbox", { name: "Name for the new workspace" })
-    .fill(name);
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(page).toHaveURL(/\/workspaces\/[^/]+$/);
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
-
-/** Creates an invite link on the workspace's page; resolves to its path. */
-async function createInviteLink(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Create invite link" }).click();
-  const link = page.getByRole("textbox", { name: "New invite link" });
-  await expect(link).toHaveValue(/\/join\/[A-Za-z0-9_-]{43}$/);
-  return new URL(await link.inputValue()).pathname;
-}
-
-const members = (page: Page) =>
-  page.getByRole("region", { name: "Members" }).getByRole("listitem");
+const memberList = (page: Page) =>
+  page.getByRole("region", { name: "Members" });
+const members = (page: Page) => memberList(page).getByRole("listitem");
 
 test("an admin invites a teammate, who joins by link", async ({
   page,
@@ -73,6 +26,9 @@ test("an admin invites a teammate, who joins by link", async ({
   const workspaceId = await createWorkspace(page, "Design team");
   await expect(
     workspaceLinks(page).getByRole("link", { name: "Design team" }),
+  ).toBeVisible();
+  await expect(
+    workspaceTabs(page).getByRole("link", { name: "Members" }),
   ).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("1 member · You’re an admin")).toBeVisible();
   const invitePath = await createInviteLink(page);
@@ -86,9 +42,14 @@ test("an admin invites a teammate, who joins by link", async ({
   await expect(theirs.getByText("Test User invited you")).toBeVisible();
   await theirs.getByRole("button", { name: "Join workspace" }).click();
 
+  // They land on its prompts, with its other pages in tabs.
   await expect(theirs).toHaveURL(`/workspaces/${workspaceId}`);
   await expect(toast(theirs, "You joined “Design team”")).toBeVisible();
   await expect(theirs.getByText("2 members · You’re a member")).toBeVisible();
+  await expect(
+    workspaceLinks(theirs).getByRole("link", { name: "Design team" }),
+  ).toHaveAttribute("aria-current", "page");
+  await workspaceTabs(theirs).getByRole("link", { name: "Members" }).click();
   await expect(members(theirs)).toHaveText([
     /Test User\s*Admin/,
     /Grace Teammate \(you\)\s*Member/,
@@ -100,9 +61,9 @@ test("an admin invites a teammate, who joins by link", async ({
   await expect(
     theirs.getByRole("heading", { name: "Invite people" }),
   ).toBeHidden();
-  await expect(theirs.getByRole("button", { name: /^More for/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    memberList(theirs).getByRole("button", { name: /^More for/ }),
+  ).toHaveCount(0);
 
   // Opening the link again just says they're in.
   await theirs.goto(invitePath);
@@ -125,9 +86,7 @@ test("roles: the last admin stays, and removed members lose access at once", asy
   const workspaceId = await createWorkspace(page, "Research");
   const invitePath = await createInviteLink(page);
   const theirs = await browserFor("Grace Teammate");
-  await theirs.goto(invitePath);
-  await theirs.getByRole("button", { name: "Join workspace" }).click();
-  await expect(theirs).toHaveURL(`/workspaces/${workspaceId}`);
+  await joinWorkspace(theirs, invitePath, workspaceId);
 
   // The only admin can't leave.
   await page.reload();

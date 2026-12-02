@@ -1,4 +1,4 @@
-import { Folder } from "lucide-react";
+import { Folder, Users } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,21 @@ export function FolderLabel({
       <Folder className="size-3.5 shrink-0" aria-hidden />
       <span className="sr-only">Folder: </span>
       <span className="truncate">{folder.name}</span>
+    </span>
+  );
+}
+
+/** The workspace a prompt is in, where prompts from several libraries show. */
+export function WorkspaceLabel({
+  workspace,
+}: {
+  workspace: NonNullable<PromptDTO["workspace"]>;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      <Users className="size-3.5 shrink-0" aria-hidden />
+      <span className="sr-only">Workspace: </span>
+      <span className="truncate">{workspace.name}</span>
     </span>
   );
 }

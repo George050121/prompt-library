@@ -46,15 +46,21 @@ import {
   SidebarGroupLabel,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { type FolderNode, treeIds, treeOptions } from "@/lib/folder-tree";
+import { type FolderNode, treeIds } from "@/lib/folder-tree";
 import {
   createFolderAction,
   moveFolderAction,
   renameFolderAction,
 } from "@/lib/folders/actions";
-import { saveOpenFolders } from "@/lib/folders/open-folders";
+import {
+  readOpenFolders,
+  replaceOpenFolders,
+  saveOpenFolders,
+} from "@/lib/folders/open-folders";
 import { FOLDER_LIMITS, type FolderDeleteOption } from "@/lib/folders/schemas";
 import { shorten } from "@/lib/format";
+import { libraryPath, unfiledPath } from "@/lib/library/paths";
+import type { LibraryChoice } from "@/lib/library/types";
 import type { ActionFailure } from "@/lib/prompts/actions";
 import { cn } from "@/lib/utils";
 
@@ -66,11 +72,11 @@ const OFFLINE = "Check your connection and try again.";
 // A row in the tree. While something is dragged over it, `data-drop` says where
 // it would land: a ring for into the folder, a line above or below for next
 // to it.
-const rowClass =
+export const rowClass =
   "flex min-h-8 items-center gap-0.5 rounded-md pr-1 text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-[drop=inside]:bg-sidebar-accent data-[drop=inside]:ring-2 data-[drop=inside]:ring-sidebar-ring before:pointer-events-none before:absolute before:inset-x-1 before:hidden before:h-0.5 before:rounded-full before:bg-sidebar-ring data-[drop=after]:before:-bottom-px data-[drop=after]:before:block data-[drop=before]:before:-top-px data-[drop=before]:before:block";
 
 /** Left padding for a row in the tree, by depth (1 at the top level). */
-function folderIndent(depth: number) {
+export function folderIndent(depth: number) {
   return { paddingLeft: `${0.25 + (depth - 1) * 0.75}rem` };
 }
 
@@ -112,15 +118,22 @@ function folderIdFrom(pathname: string | null): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
-type Editing =
+/** A text box in a tree: for a new folder's name, or a folder's new name. */
+export type FolderEditing =
   | { kind: "create"; parentId: string | null }
   | { kind: "rename"; id: string }
   | null;
 
 type TreeContextValue = {
+  /** The tree's library: a workspace, or null for the user's own. */
+  workspaceId: string | null;
+  /** Every library, for Move to… and for drops from other libraries. */
+  libraries: LibraryChoice[];
+  /** How much deeper than 1 the top-level folders are drawn. */
+  indent: number;
   open: Set<string>;
   activeId: string | null;
-  editing: Editing;
+  editing: FolderEditing;
   toggle: (id: string) => void;
   startCreate: (parentId: string | null) => void;
   startRename: (id: string) => void;
@@ -150,22 +163,103 @@ function useTree() {
 }
 
 /**
- * The signed-in user's folders in the sidebar: a tree that opens and closes,
- * with a prompt count next to each folder and the open folder highlighted.
- * Folders are created, renamed and deleted from here: "New folder" above the
- * tree, and a "…" menu on each folder that right-clicking opens too. Below
- * the folders, "Unfiled" lists the prompts that aren't in any of them.
+ * The signed-in user's own folders in the sidebar: a tree that opens and
+ * closes, with a prompt count next to each folder and the open folder
+ * highlighted. "New folder" above the tree adds one; see LibraryFolders for
+ * the rest. Each workspace's folders are under it in the Workspaces section.
  */
 export function FolderTree({
   tree,
   initialOpen,
   unfiledCount,
+  libraries,
 }: {
   tree: FolderNode[];
   /** The folders that were open last time, from the cookie. */
   initialOpen: string[];
   /** Prompts in no folder. */
   unfiledCount: number;
+  /** Every library, for Move to…: the user's own first, then workspaces. */
+  libraries: LibraryChoice[];
+}) {
+  const pathname = usePathname();
+  const [editing, setEditing] = useState<FolderEditing>(null);
+  const creatingAtTop = editing?.kind === "create" && editing.parentId === null;
+
+  return (
+    // Hidden when the sidebar is collapsed to icons, like the other sections.
+    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
+      <SidebarGroupLabel>Folders</SidebarGroupLabel>
+      <SidebarGroupAction
+        title="New folder"
+        onClick={() => setEditing({ kind: "create", parentId: null })}
+      >
+        <Plus />
+        <span className="sr-only">New folder</span>
+      </SidebarGroupAction>
+      <SidebarGroupContent>
+        {tree.length === 0 && !creatingAtTop ? (
+          <p className="px-2 py-1 text-xs text-sidebar-foreground/60">
+            No folders yet
+          </p>
+        ) : (
+          <nav aria-label="Folders">
+            <LibraryFolders
+              workspaceId={null}
+              tree={tree}
+              initialOpen={initialOpen}
+              unfiledCount={unfiledCount}
+              unfiledActive={pathname === "/unfiled"}
+              libraries={libraries}
+              editing={editing}
+              onEditingChange={setEditing}
+            />
+          </nav>
+        )}
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+/**
+ * One library's folders: a tree that opens and closes, with a prompt count
+ * next to each folder and the open folder highlighted. Folders are created,
+ * renamed, moved and deleted from here: a "…" menu on each folder, which
+ * right-clicking opens too. Below the folders, "Unfiled" lists the
+ * library's prompts that aren't in any of them. Which text box is open is
+ * up to the caller, which has the "New folder" button.
+ */
+export function LibraryFolders({
+  workspaceId,
+  tree,
+  initialOpen,
+  unfiledCount,
+  unfiledActive,
+  libraries,
+  editing,
+  onEditingChange: setEditing,
+  depth = 1,
+  ...list
+}: {
+  /** The library: a workspace, or null for the user's own. */
+  workspaceId: string | null;
+  tree: FolderNode[];
+  /** The folders that were open last time, from the cookie. */
+  initialOpen: string[];
+  /** The library's prompts in no folder. */
+  unfiledCount: number;
+  /** Whether the page open is the library's unfiled prompts. */
+  unfiledActive: boolean;
+  /** Every library, for Move to…: the user's own first, then workspaces. */
+  libraries: LibraryChoice[];
+  editing: FolderEditing;
+  onEditingChange: (editing: FolderEditing) => void;
+  /** How deep the top-level folders are, for their indent. */
+  depth?: number;
+  /** For the list: its ID and label, and whether it's hidden. */
+  id?: string;
+  hidden?: boolean;
+  "aria-label"?: string;
 }) {
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
@@ -198,9 +292,14 @@ export function FolderTree({
     return ids;
   };
 
-  // The open folder's parents start open, so it's in view.
+  // The open folder's parents start open, so it's in view. The cookie has
+  // every tree's open folders; this one keeps its own.
   const [open, setOpen] = useState(
-    () => new Set([...initialOpen, ...ancestorsOf(activeId)]),
+    () =>
+      new Set([
+        ...initialOpen.filter((id) => index.has(id)),
+        ...ancestorsOf(activeId),
+      ]),
   );
   const [shownActiveId, setShownActiveId] = useState(activeId);
   if (activeId !== shownActiveId) {
@@ -211,12 +310,18 @@ export function FolderTree({
     }
   }
 
-  // Remember which folders are open, leaving out ones that are gone.
+  // Remember which folders are open, leaving out ones that are gone, and
+  // leaving other trees' as they are.
   useEffect(() => {
-    saveOpenFolders([...open].filter((id) => index.has(id)));
+    saveOpenFolders(
+      replaceOpenFolders(
+        readOpenFolders(),
+        [...index.keys(), ...open],
+        [...open].filter((id) => index.has(id)),
+      ),
+    );
   }, [open, index]);
 
-  const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<FolderNode | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [moving, setMoving] = useState<{
@@ -231,6 +336,9 @@ export function FolderTree({
     );
 
   const value: TreeContextValue = {
+    workspaceId,
+    libraries,
+    indent: depth - 1,
     open,
     activeId,
     editing,
@@ -248,7 +356,11 @@ export function FolderTree({
     stopEditing: () => setEditing(null),
     create: async (parentId, name) => {
       try {
-        const result = await createFolderAction({ name, parentId });
+        const result = await createFolderAction({
+          name,
+          parentId,
+          ...(workspaceId && { workspaceId }),
+        });
         if (!result.ok) return failureMessage(result, "create");
         toast.success(`Created folder “${shorten(result.data.name)}”`);
         startTransition(() => setEditing(null));
@@ -312,7 +424,11 @@ export function FolderTree({
       visit(folder);
     }
     if (activeId && removed.has(activeId)) {
-      router.replace(deletingParent ? `/folders/${deletingParent.id}` : "/");
+      router.replace(
+        deletingParent
+          ? `/folders/${deletingParent.id}`
+          : libraryPath(workspaceId),
+      );
     }
     router.refresh();
   }
@@ -321,55 +437,35 @@ export function FolderTree({
 
   return (
     <TreeContext value={value}>
-      {/* Hidden when the sidebar is collapsed to icons, like the other sections. */}
-      <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-        <SidebarGroupLabel>Folders</SidebarGroupLabel>
-        <SidebarGroupAction
-          title="New folder"
-          onClick={() => value.startCreate(null)}
-        >
-          <Plus />
-          <span className="sr-only">New folder</span>
-        </SidebarGroupAction>
-        <SidebarGroupContent>
-          {tree.length === 0 && !creatingAtTop ? (
-            <p className="px-2 py-1 text-xs text-sidebar-foreground/60">
-              No folders yet
-            </p>
-          ) : (
-            <nav aria-label="Folders">
-              <ul className="flex flex-col gap-px">
-                {tree.map((node, index) => (
-                  <FolderItem
-                    key={node.id}
-                    node={node}
-                    depth={1}
-                    index={index}
-                    siblings={tree.length}
-                    parentId={null}
-                    ancestorIds={[]}
-                  />
-                ))}
-                {creatingAtTop ? (
-                  <NewFolderRow
-                    depth={1}
-                    label="Name for the new folder"
-                    onSubmit={(name) => value.create(null, name)}
-                    onCancel={value.stopEditing}
-                  />
-                ) : null}
-                {tree.length > 0 ? (
-                  <UnfiledItem
-                    count={unfiledCount}
-                    active={pathname === "/unfiled"}
-                    onClick={value.closeMobileSidebar}
-                  />
-                ) : null}
-              </ul>
-            </nav>
-          )}
-        </SidebarGroupContent>
-      </SidebarGroup>
+      <ul {...list} className="flex flex-col gap-px">
+        {tree.map((node, index) => (
+          <FolderItem
+            key={node.id}
+            node={node}
+            depth={depth}
+            index={index}
+            siblings={tree.length}
+            parentId={null}
+            ancestorIds={[]}
+          />
+        ))}
+        {creatingAtTop ? (
+          <NewFolderRow
+            depth={depth}
+            label="Name for the new folder"
+            onSubmit={(name) => value.create(null, name)}
+            onCancel={value.stopEditing}
+          />
+        ) : null}
+        {tree.length > 0 ? (
+          <UnfiledItem
+            depth={depth}
+            count={unfiledCount}
+            active={unfiledActive}
+            onClick={value.closeMobileSidebar}
+          />
+        ) : null}
+      </ul>
 
       <MoveFolderDialog
         open={moveOpen}
@@ -379,17 +475,13 @@ export function FolderTree({
             ? {
                 id: moving.folder.id,
                 name: moving.folder.name,
+                workspaceId,
                 parentId: moving.parentId,
+                ids: treeIds([moving.folder]),
               }
             : null
         }
-        folders={
-          moving
-            ? treeOptions(tree).filter(
-                (option) => !treeIds([moving.folder]).includes(option.id),
-              )
-            : []
-        }
+        libraries={libraries}
       />
 
       <DeleteFolderDialog
@@ -407,18 +499,22 @@ export function FolderTree({
 
 /** The last row of the tree: prompts in no folder. */
 function UnfiledItem({
+  depth,
   count,
   active,
   onClick,
 }: {
+  depth: number;
   count: number;
   active: boolean;
   onClick: () => void;
 }) {
+  const { workspaceId, libraries } = useTree();
   // Prompts dropped here leave their folders.
+  const key = `unfiled:${workspaceId ?? "own"}`;
   const { setNodeRef } = useDroppable({
-    id: "unfiled",
-    data: dropData({ kind: "unfiled" }),
+    id: key,
+    data: dropData({ kind: "unfiled", workspaceId }, libraries),
   });
   const { hint } = useDragState();
   return (
@@ -426,13 +522,13 @@ function UnfiledItem({
       <div
         ref={setNodeRef}
         data-active={active || undefined}
-        data-drop={hint?.key === "unfiled" ? hint.position : undefined}
+        data-drop={hint?.key === key ? hint.position : undefined}
         className={cn(rowClass, "relative")}
-        style={folderIndent(1)}
+        style={folderIndent(depth)}
       >
         <span className="size-5 shrink-0" aria-hidden />
         <Link
-          href="/unfiled"
+          href={unfiledPath(workspaceId)}
           aria-current={active ? "page" : undefined}
           onClick={onClick}
           className="flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-sm px-1 outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring"
@@ -483,14 +579,18 @@ function FolderItem({
   // reorder or nest it.
   const drop = useDroppable({
     id: `folder:${node.id}`,
-    data: dropData({
-      kind: "folder",
-      folderId: node.id,
-      name: node.name,
-      parentId,
-      index,
-      ancestorIds,
-    }),
+    data: dropData(
+      {
+        kind: "folder",
+        folderId: node.id,
+        name: node.name,
+        workspaceId: tree.workspaceId,
+        parentId,
+        index,
+        ancestorIds,
+      },
+      tree.libraries,
+    ),
   });
   const drag = useDraggable({
     id: `drag-folder:${node.id}`,
@@ -498,6 +598,7 @@ function FolderItem({
       kind: "folder",
       id: node.id,
       name: node.name,
+      workspaceId: tree.workspaceId,
       parentId,
       index,
     }),
@@ -639,7 +740,7 @@ function FolderMenu({
   // New subfolder and Rename put a text box in the tree and focus it. The menu
   // mustn't then move focus back to its button as it closes.
   const keepFocus = useRef(false);
-  const atDepthLimit = depth >= FOLDER_LIMITS.depth;
+  const atDepthLimit = depth - tree.indent >= FOLDER_LIMITS.depth;
   const withTextBox = (action: () => void) => () => {
     keepFocus.current = true;
     action();

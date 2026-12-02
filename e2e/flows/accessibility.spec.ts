@@ -84,6 +84,10 @@ for (const theme of ["light", "dark"] as const) {
         "/settings",
         "/import",
         workspacePath,
+        // The workspace's prompts, trash, and categories and tags.
+        workspacePath.replace(/\/members$/, ""),
+        workspacePath.replace(/\/members$/, "/trash"),
+        workspacePath.replace(/\/members$/, "/categories"),
         // An invite link that doesn't work.
         `/join/${"x".repeat(43)}`,
       ];

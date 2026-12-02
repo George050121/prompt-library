@@ -6,6 +6,7 @@ import {
   parseOpenFolders,
 } from "@/lib/folders/open-folders";
 import { countMyUnfiledPrompts, getMyFolderTree } from "@/lib/folders/queries";
+import { getMyLibraries } from "@/lib/library/queries";
 
 import { FolderTree } from "./folder-tree";
 
@@ -16,15 +17,17 @@ import { FolderTree } from "./folder-tree";
  * SidebarFoldersSkeleton as the fallback.
  */
 export async function SidebarFolders() {
-  const [tree, unfiledCount, cookieStore] = await Promise.all([
+  const [tree, unfiledCount, libraries, cookieStore] = await Promise.all([
     getMyFolderTree(),
     countMyUnfiledPrompts(),
+    getMyLibraries(),
     cookies(),
   ]);
   return (
     <FolderTree
       tree={tree}
       unfiledCount={unfiledCount}
+      libraries={libraries}
       initialOpen={parseOpenFolders(
         cookieStore.get(OPEN_FOLDERS_COOKIE)?.value,
       )}

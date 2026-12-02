@@ -19,18 +19,38 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { movedMessage } from "@/components/prompts/move-to-folder-dialog";
+import { ConfirmDialog } from "@/components/workspaces/confirm-dialog";
 import {
+  crossesLibraries,
   type DragItem,
+  dropPlace,
   dropPosition,
   type DropPosition,
   type DropTarget,
   folderDestination,
+  sourceLibraries,
 } from "@/lib/dnd";
-import { moveFolderAction } from "@/lib/folders/actions";
+import {
+  moveFolderAction,
+  moveFolderToLibraryAction,
+} from "@/lib/folders/actions";
 import { pluralize, shorten } from "@/lib/format";
-import { movePromptsAction } from "@/lib/prompts/actions";
+import { type ShareNotice, shareNotice } from "@/lib/library/share-notice";
+import type { LibraryChoice } from "@/lib/library/types";
+import {
+  movePromptsAction,
+  movePromptsToLibraryAction,
+} from "@/lib/prompts/actions";
 
 import { DragState, type DropHint } from "./drag-state";
+
+/** A drop: what was dropped where, and the libraries the target knows of. */
+type Drop = {
+  dragged: DragItem;
+  target: DropTarget;
+  position: DropPosition;
+  libraries: LibraryChoice[];
+};
 
 const OFFLINE = "Check your connection and try again.";
 
@@ -65,6 +85,8 @@ function ignoreNextClick() {
 /**
  * Drag and drop for the library: prompts onto sidebar folders (and Unfiled)
  * to move them, and sidebar folders onto each other to reorder or nest them.
+ * Folders and workspaces from every library are in the sidebar; a drop that
+ * moves something to another library asks first, saying who will see it.
  * A mouse drag starts after moving a few pixels, so clicks still work, and a
  * touch drag after a short press, so the page still scrolls. The keyboard
  * alternative is "Move to…" in each menu.
@@ -79,11 +101,19 @@ export function LibraryDnd({ children }: { children: React.ReactNode }) {
   const [item, setItem] = useState<DragItem | null>(null);
   const [hint, setHint] = useState<DropHint | null>(null);
   const hintRef = useRef<DropHint | null>(null);
+  // A drop to another library, waiting to be confirmed.
+  const [asking, setAsking] = useState<{
+    drop: Drop;
+    notice: ShareNotice;
+  } | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
 
   /** Where the dragged item would land, from the pointer's position. */
   function locate({ active, over, activatorEvent, delta }: DragMoveEvent) {
     const dragged = active.data.current?.item as DragItem | undefined;
     const target = over?.data.current?.target as DropTarget | undefined;
+    const libraries =
+      (over?.data.current?.libraries as LibraryChoice[] | undefined) ?? [];
     if (!dragged || !target || !over) return null;
     const start = getEventCoordinates(activatorEvent);
     const pointerY = start
@@ -91,7 +121,7 @@ export function LibraryDnd({ children }: { children: React.ReactNode }) {
       : over.rect.top + over.rect.height / 2;
     const position = dropPosition(dragged, target, pointerY, over.rect);
     return position
-      ? { key: String(over.id), position, target, dragged }
+      ? { key: String(over.id), position, target, dragged, libraries }
       : null;
   }
 
@@ -125,7 +155,16 @@ export function LibraryDnd({ children }: { children: React.ReactNode }) {
     const found = locate(event);
     reset();
     ignoreNextClick();
-    if (found) void drop(found.dragged, found.target, found.position);
+    if (!found) return;
+    const notice = noticeFor(found);
+    if (notice) {
+      setAsking({ drop: found, notice });
+      setAskOpen(true);
+      return;
+    }
+    void drop(found).then((error) => {
+      if (error) toast.error(error);
+    });
   }
 
   return (
@@ -143,70 +182,122 @@ export function LibraryDnd({ children }: { children: React.ReactNode }) {
       <DragOverlay dropAnimation={null} modifiers={[besidePointer]}>
         {item ? <DragLabel item={item} /> : null}
       </DragOverlay>
+      {asking ? (
+        <ConfirmDialog
+          open={askOpen}
+          onOpenChange={setAskOpen}
+          title={asking.notice.title}
+          description={asking.notice.description}
+          confirmLabel={asking.notice.action}
+          pendingLabel="Moving…"
+          variant="default"
+          onConfirm={() => drop(asking.drop)}
+        />
+      ) : null}
     </DndContext>
   );
 }
 
-/** Moves what was dropped, and says so if it didn't work. */
-async function drop(
-  item: DragItem,
-  target: DropTarget,
-  position: DropPosition,
-) {
+/** The workspace's name, for messages, or undefined for the user's own library. */
+function workspaceName({ target, libraries }: Drop): string | undefined {
+  if (target.workspaceId === null) return undefined;
+  if (target.kind === "workspace") return target.name;
+  return libraries.find((library) => library.workspaceId === target.workspaceId)
+    ?.name;
+}
+
+/**
+ * What to ask before a drop that moves something to another library, or
+ * null for a drop within one.
+ */
+function noticeFor(drop: Drop): ShareNotice | null {
+  const { dragged, target, libraries } = drop;
+  if (!crossesLibraries(dragged, target)) return null;
+  const to = libraries.find(
+    (library) => library.workspaceId === target.workspaceId,
+  ) ?? {
+    // Not one the target knows of: still ask, without naming anyone.
+    workspaceId: target.workspaceId,
+    name: workspaceName(drop) ?? "the workspace",
+    memberCount: 2,
+    otherMembers: [],
+    folders: [],
+  };
+  const what =
+    dragged.kind === "folder"
+      ? "the folder and everything in it"
+      : dragged.ids.length === 1
+        ? "it"
+        : "them";
+  return shareNotice(to, sourceLibraries(dragged), libraries, what);
+}
+
+/**
+ * Moves what was dropped and says so. Resolves to why it didn't work, or
+ * null once it's done.
+ */
+async function drop(found: Drop): Promise<string | null> {
+  const { dragged: item, target, position } = found;
+  const place = dropPlace(target);
+  const elsewhere = crossesLibraries(item, target);
+  const workspace = workspaceName(found);
   try {
     if (item.kind === "prompts") {
-      const folderId = target.kind === "folder" ? target.folderId : null;
-      const result = await movePromptsAction({ ids: item.ids, folderId });
+      const result = elsewhere
+        ? await movePromptsToLibraryAction({ ids: item.ids, ...place })
+        : await movePromptsAction({ ids: item.ids, folderId: place.folderId });
       if (!result.ok) {
-        toast.error(
-          result.error === "not_found"
-            ? "These prompts no longer exist. They may have been deleted."
-            : (Object.values(result.fieldErrors).flat()[0] ??
-                "Couldn't move them."),
-        );
-        return;
+        return result.error === "not_found"
+          ? "These prompts no longer exist. They may have been deleted."
+          : (Object.values(result.fieldErrors).flat()[0] ??
+              "Couldn't move them.");
       }
       toast.success(
         movedMessage(
-          item.ids.map((id, index) => ({
-            id,
-            title: index === 0 ? item.title : "",
-            folderId: null,
-          })),
+          item.ids.map(() => ({ title: item.title })),
           result.data,
-          target.kind === "folder"
-            ? { id: target.folderId, label: target.name }
-            : { id: null, label: "Unfiled" },
+          {
+            ...place,
+            label: target.kind === "folder" ? target.name : "Unfiled",
+          },
+          workspace,
         ),
       );
       item.onMoved?.();
-      return;
+      return null;
     }
-    if (target.kind !== "folder") return;
-    const result = await moveFolderAction(
-      item.id,
-      folderDestination(item, target, position),
-    );
+    if (target.kind === "unfiled") return null;
+    const result = elsewhere
+      ? await moveFolderToLibraryAction(item.id, {
+          workspaceId: place.workspaceId,
+          parentId: place.folderId,
+        })
+      : await moveFolderAction(
+          item.id,
+          target.kind === "folder"
+            ? folderDestination(item, target, position)
+            : { parentId: null },
+        );
     if (!result.ok) {
-      toast.error(
-        result.error === "not_found"
-          ? "This folder no longer exists. It may have been deleted."
-          : (Object.values(result.fieldErrors).flat()[0] ??
-              "Couldn't move the folder."),
-      );
-      return;
+      return result.error === "not_found"
+        ? "This folder no longer exists. It may have been deleted."
+        : (Object.values(result.fieldErrors).flat()[0] ??
+            "Couldn't move the folder.");
     }
-    // Into another folder, say so, as "Move to…" does. Dropped above or below
-    // a row, the folder's new place in the sidebar shows it worked.
+    // Into another folder or library, say so, as "Move to…" does. Dropped
+    // above or below a row, the folder's new place in the sidebar shows it
+    // worked.
     if (position === "inside") {
-      toast.success(
-        `Moved “${shorten(item.name)}” into “${shorten(target.name)}”.`,
-      );
+      const into =
+        target.kind === "folder"
+          ? `into “${shorten(target.name)}”`
+          : "to the top level";
+      const where = workspace ? ` in ${workspace}` : "";
+      toast.success(`Moved “${shorten(item.name)}” ${into}${where}.`);
     }
+    return null;
   } catch {
-    toast.error(
-      `Couldn't move ${item.kind === "folder" ? "it" : "them"}. ${OFFLINE}`,
-    );
+    return `Couldn't move ${item.kind === "folder" ? "it" : "them"}. ${OFFLINE}`;
   }
 }
 

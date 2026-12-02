@@ -71,6 +71,7 @@ describe("paletteResults", () => {
         title: "Summarize meeting notes",
         body: "Summarize {{notes}}",
         folder: "Work",
+        workspace: null,
       },
     ]);
   });
@@ -82,9 +83,9 @@ describe("paletteResults", () => {
     await createFolder(owner, { name: "Old", parentId: email.id });
 
     expect((await paletteResults(owner, "email")).folders).toEqual([
-      { id: expect.any(String), path: "Work / Emails" },
-      { id: expect.any(String), path: "Email drafts" },
-      { id: expect.any(String), path: "Email drafts / Old" },
+      { id: expect.any(String), path: "Work / Emails", workspace: null },
+      { id: expect.any(String), path: "Email drafts", workspace: null },
+      { id: expect.any(String), path: "Email drafts / Old", workspace: null },
     ]);
     expect(
       (await paletteResults(owner, "work emails")).folders.map((f) => f.path),

@@ -18,6 +18,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  Users,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
@@ -31,7 +32,11 @@ import {
 } from "@/components/ui/dialog";
 import { ShortcutKeys } from "@/components/ui/kbd";
 import { filterCommands, type PaletteCommand } from "@/lib/palette/commands";
-import type { PalettePrompt, PaletteResults } from "@/lib/palette/types";
+import type {
+  PaletteFolder,
+  PalettePrompt,
+  PaletteResults,
+} from "@/lib/palette/types";
 import { normalizeSearch } from "@/lib/search";
 
 // The command palette (⌘K / Ctrl+K): type to find a prompt, a folder or an
@@ -39,7 +44,7 @@ import { normalizeSearch } from "@/lib/search";
 
 type Item =
   | { kind: "prompt"; key: string; prompt: PalettePrompt }
-  | { kind: "folder"; key: string; folder: { id: string; path: string } }
+  | { kind: "folder"; key: string; folder: PaletteFolder }
   | { kind: "search"; key: string; search: string }
   | { kind: "command"; key: string; command: PaletteCommand };
 
@@ -354,11 +359,10 @@ function ItemRow({ item }: { item: Item }) {
             aria-hidden
           />
           <span className="min-w-0 flex-1 truncate">{item.prompt.title}</span>
-          {item.prompt.folder ? (
-            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
-              {item.prompt.folder}
-            </span>
-          ) : null}
+          <Place
+            workspace={item.prompt.workspace}
+            folder={item.prompt.folder}
+          />
         </>
       );
     case "folder":
@@ -369,6 +373,7 @@ function ItemRow({ item }: { item: Item }) {
             aria-hidden
           />
           <span className="min-w-0 flex-1 truncate">{item.folder.path}</span>
+          <Place workspace={item.folder.workspace} folder={null} />
         </>
       );
     case "search":
@@ -396,4 +401,26 @@ function ItemRow({ item }: { item: Item }) {
       );
     }
   }
+}
+
+/**
+ * Where a result is, after it: its workspace, if it's shared, and its
+ * folder: "Design team · Emails".
+ */
+function Place({
+  workspace,
+  folder,
+}: {
+  workspace: string | null;
+  folder: string | null;
+}) {
+  if (!workspace && !folder) return null;
+  return (
+    <span className="flex max-w-[45%] shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      {workspace ? <Users className="size-3 shrink-0" aria-hidden /> : null}
+      <span className="truncate">
+        {[workspace, folder].filter(Boolean).join(" · ")}
+      </span>
+    </span>
+  );
 }

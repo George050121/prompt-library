@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 import { DraggablePrompt } from "@/components/dnd/draggable-prompt";
-import type { FolderOption } from "@/lib/folder-tree";
 import { excerpt } from "@/lib/format";
+import type { LibraryChoice } from "@/lib/library/types";
 import type { PromptSort } from "@/lib/prompts/schemas";
 import type { PromptListItem } from "@/lib/prompts/service";
 import { resultPreview } from "@/lib/search";
@@ -11,7 +11,13 @@ import { CopyButton } from "./copy-button";
 import { FavoriteButton } from "./favorite-button";
 import { Highlight } from "./highlight";
 import { PromptItemMenu } from "./prompt-item-menu";
-import { CategoryBadge, FolderLabel, SortDetail, TagList } from "./prompt-meta";
+import {
+  CategoryBadge,
+  FolderLabel,
+  SortDetail,
+  TagList,
+  WorkspaceLabel,
+} from "./prompt-meta";
 
 /**
  * One prompt in the library grid. The whole card opens the prompt (its title
@@ -20,20 +26,24 @@ import { CategoryBadge, FolderLabel, SortDetail, TagList } from "./prompt-meta";
  * its top corner, all above the stretched link, since a link can't contain others.
  * A search result highlights the words that matched, and previews the part of
  * the prompt where they are. Its corner shows what the list's sort goes by,
- * such as when it was updated or how often it was used.
+ * such as when it was updated or how often it was used. A prompt from another
+ * library than the page's shows which workspace it's in.
  */
 export function PromptCard({
   prompt,
   sort = "updated",
   now,
-  folders,
+  libraries,
+  workspaceId = null,
 }: {
   prompt: PromptListItem;
   /** The list's sort. Search results have none: they show when it was updated. */
   sort?: PromptSort;
   now: Date;
-  /** The user's folders, for "Move to…". */
-  folders: FolderOption[];
+  /** Where it can be moved to, for "Move to…". */
+  libraries: LibraryChoice[];
+  /** The page's workspace, or null for the user's own library. */
+  workspaceId?: string | null;
 }) {
   const matches = prompt.matches ? new Set(prompt.matches) : undefined;
   const preview =
@@ -45,6 +55,7 @@ export function PromptCard({
         kind: "prompts",
         ids: [prompt.id],
         title: prompt.title,
+        workspaceIds: [prompt.workspaceId],
         folderIds: [prompt.folder?.id ?? null],
       }}
       className="group/card relative h-full"
@@ -75,6 +86,9 @@ export function PromptCard({
             {prompt.category ? (
               <CategoryBadge category={prompt.category} />
             ) : null}
+            {prompt.workspace && prompt.workspace.id !== workspaceId ? (
+              <WorkspaceLabel workspace={prompt.workspace} />
+            ) : null}
             {prompt.folder ? <FolderLabel folder={prompt.folder} /> : null}
             <SortDetail
               prompt={prompt}
@@ -88,7 +102,7 @@ export function PromptCard({
       <div className="absolute top-3 right-3 flex gap-0.5">
         <FavoriteButton prompt={prompt} />
         <CopyButton prompt={prompt} iconOnly />
-        <PromptItemMenu prompt={prompt} folders={folders} />
+        <PromptItemMenu prompt={prompt} libraries={libraries} />
       </div>
     </DraggablePrompt>
   );

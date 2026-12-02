@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { pluralize } from "@/lib/format";
+import type { LibraryChoice } from "@/lib/library/types";
 import {
   type ActionResult,
   addTagToPromptsAction,
@@ -69,10 +70,14 @@ function failure(result: Exclude<ActionResult<unknown>, { ok: true }>) {
 export function BulkActionsBar({
   selected,
   options,
+  libraries,
   onDone,
 }: {
   selected: PromptDTO[];
+  /** The page's library's categories and tags. */
   options: PromptFormOptions;
+  /** Where the prompts can be moved to. */
+  libraries: LibraryChoice[];
   /** Clears the selection. */
   onDone: () => void;
 }) {
@@ -233,9 +238,10 @@ export function BulkActionsBar({
         prompts={selected.map((prompt) => ({
           id: prompt.id,
           title: prompt.title,
+          workspaceId: prompt.workspaceId,
           folderId: prompt.folder?.id ?? null,
         }))}
-        folders={options.folders}
+        libraries={libraries}
         onMoved={onDone}
       />
 

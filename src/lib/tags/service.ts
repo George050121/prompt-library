@@ -10,6 +10,7 @@ import {
   sameLibrary,
   visibleTo,
 } from "@/lib/library/scope";
+import type { WorkspaceRef } from "@/lib/library/types";
 
 // Data access for tags. Every function takes the signed-in user's ID and
 // only touches tags they can see: their own library's and their workspaces'
@@ -66,14 +67,14 @@ export async function listTags(
   }));
 }
 
-/** A tag the user can see, or null. */
+/** A tag the user can see, with the workspace it's in, or null. */
 export async function getTag(
   userId: string,
   id: string,
-): Promise<TagDTO | null> {
+): Promise<(TagDTO & { workspace: WorkspaceRef | null }) | null> {
   return prisma.tag.findFirst({
     where: { id, ...visibleTo(userId) },
-    select: tagSelect,
+    select: { ...tagSelect, workspace: { select: { id: true, name: true } } },
   });
 }
 

@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
-import type { FolderNode } from "@/lib/folder-tree";
+import { type FolderNode, treeOptions } from "@/lib/folder-tree";
 import { axeViolations } from "@/test/axe";
+import { ownLibrary } from "@/test/libraries";
 import {
   createFolderAction,
   deleteFolderAction,
@@ -21,6 +22,7 @@ vi.mock("@/lib/folders/actions", () => ({
   renameFolderAction: vi.fn(),
   deleteFolderAction: vi.fn(),
   moveFolderAction: vi.fn(),
+  moveFolderToLibraryAction: vi.fn(),
 }));
 
 const replace = vi.fn();
@@ -70,7 +72,12 @@ function renderTree({
   const user = userEvent.setup();
   render(
     <SidebarProvider>
-      <FolderTree tree={folders} initialOpen={initialOpen} unfiledCount={4} />
+      <FolderTree
+        tree={folders}
+        initialOpen={initialOpen}
+        unfiledCount={4}
+        libraries={[ownLibrary(treeOptions(folders))]}
+      />
       <Toaster />
     </SidebarProvider>,
   );

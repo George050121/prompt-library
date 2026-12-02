@@ -27,6 +27,7 @@ import {
   sameLibrary,
   visibleTo,
 } from "@/lib/library/scope";
+import type { WorkspaceRef } from "@/lib/library/types";
 
 import {
   type CreateFolderInput,
@@ -522,6 +523,8 @@ export type FolderDetails = {
   ids: string[];
   /** The workspace the folder is in, or null for the user's own library. */
   workspaceId: string | null;
+  /** The same workspace, with its name to show. */
+  workspace: WorkspaceRef | null;
 };
 
 /** A folder's details for its page, or null if the user can't see it. */
@@ -531,7 +534,16 @@ export async function getFolderDetails(
 ): Promise<FolderDetails | null> {
   const library = await libraryOfFolder(userId, id);
   if (!library) return null;
-  const path = findFolderPath(await folderTreeOf(library), id);
+  const [tree, workspace] = await Promise.all([
+    folderTreeOf(library),
+    library.workspaceId === null
+      ? null
+      : prisma.workspace.findUnique({
+          where: { id: library.workspaceId },
+          select: { id: true, name: true },
+        }),
+  ]);
+  const path = findFolderPath(tree, id);
   const folder = path.at(-1);
   if (!folder) return null;
   return {
@@ -539,6 +551,7 @@ export async function getFolderDetails(
     trail: path.map((node) => ({ id: node.id, name: node.name })),
     ids: treeIds([folder]),
     workspaceId: library.workspaceId,
+    workspace,
   };
 }
 

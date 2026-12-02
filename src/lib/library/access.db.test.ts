@@ -29,6 +29,7 @@ import {
   renameFolder,
 } from "@/lib/folders/service";
 import { importBundleSchema } from "@/lib/import-export/format";
+import { listLibraries } from "@/lib/library/service";
 import {
   exportLibrary,
   importLibrary,
@@ -568,6 +569,7 @@ describe("tags", () => {
     expect(await getTag(grace, brief!.id)).toEqual({
       id: brief!.id,
       name: "brief",
+      workspace: { id: team, name: "Design team" },
     });
     expect(await getTag(linus, brief!.id)).toBeNull();
     await expect(renameTag(linus, brief!.id, "mine")).rejects.toBeInstanceOf(
@@ -1144,5 +1146,114 @@ describe("moving a folder to another library", () => {
       parentId: null,
     });
     expect((await getFolder(grace, shared.id))?.parentId).toBeNull();
+  });
+});
+
+// Sharing in the app (PRO-51): what's shared shows up wherever the user
+// looks, labelled with its workspace, and nowhere for anyone outside it.
+describe("shared prompts in the app", () => {
+  it("are listed with the user's own when searching everywhere", async () => {
+    const shared = await teamPrompt({ title: "Quarterly roadmap" });
+    const own = await createPrompt(ada, { title: "Roadmap notes", body: "x" });
+    const outside = await createPrompt(linus, { title: "Roadmap", body: "x" });
+    const everywhere = async (user: string, input = {}) =>
+      (await listPrompts(user, params(input), null, { everywhere: true }))
+        .items;
+
+    const found = await everywhere(ada, { search: "roadmap" });
+    expect(ids(found).sort()).toEqual([shared.id, own.id].sort());
+    expect(found.find((item) => item.id === shared.id)?.workspace).toEqual({
+      id: team,
+      name: "Design team",
+    });
+    expect(found.find((item) => item.id === own.id)?.workspace).toBeNull();
+    // Without a search too, and for a member with nothing of their own.
+    expect(ids(await everywhere(grace))).toEqual([shared.id]);
+    expect(ids(await everywhere(linus, { search: "roadmap" }))).toEqual([
+      outside.id,
+    ]);
+  });
+
+  it("are found by the palette, with their folders, named by workspace", async () => {
+    const roadmaps = await createFolder(ada, {
+      name: "Roadmaps",
+      workspaceId: team,
+    });
+    await teamPrompt({ title: "Quarterly roadmap", folderId: roadmaps.id });
+
+    const results = await paletteResults(grace, "roadmap");
+    expect(results.prompts).toEqual([
+      expect.objectContaining({
+        title: "Quarterly roadmap",
+        folder: "Roadmaps",
+        workspace: "Design team",
+      }),
+    ]);
+    expect(results.folders).toEqual([
+      { id: roadmaps.id, path: "Roadmaps", workspace: "Design team" },
+    ]);
+    expect(await paletteResults(linus, "roadmap")).toEqual({
+      prompts: [],
+      folders: [],
+    });
+  });
+
+  it("say which workspace they're in", async () => {
+    const briefs = await createFolder(ada, {
+      name: "Briefs",
+      workspaceId: team,
+    });
+    const shared = await teamPrompt({ folderId: briefs.id });
+    const workspace = { id: team, name: "Design team" };
+    expect((await getPrompt(grace, shared.id))?.workspace).toEqual(workspace);
+    expect((await getFolderDetails(grace, briefs.id))?.workspace).toEqual(
+      workspace,
+    );
+    const own = await createPrompt(grace, { title: "Mine", body: "x" });
+    expect((await getPrompt(grace, own.id))?.workspace).toBeNull();
+  });
+});
+
+describe("listLibraries", () => {
+  it("lists the user's own library, then their workspaces with who's in them", async () => {
+    const { id: archive } = await createWorkspace(grace, { name: "Archive" });
+    // Someone with no name joins: counted, but not named.
+    const nameless = await prisma.user.create({
+      data: { email: `library-${randomUUID()}@example.test` },
+    });
+    userIds.push(nameless.id);
+    await acceptInvite(nameless.id, (await createInvite(ada, team)).token);
+    const briefs = await createFolder(ada, {
+      name: "Briefs",
+      workspaceId: team,
+    });
+    const mine = await createFolder(grace, { name: "Mine" });
+
+    expect(await listLibraries(grace)).toEqual([
+      {
+        workspaceId: null,
+        name: "Your library",
+        memberCount: 1,
+        otherMembers: [],
+        folders: [{ id: mine.id, path: "Mine" }],
+      },
+      {
+        workspaceId: archive,
+        name: "Archive",
+        memberCount: 1,
+        otherMembers: [],
+        folders: [],
+      },
+      {
+        workspaceId: team,
+        name: "Design team",
+        memberCount: 3,
+        otherMembers: ["Ada"],
+        folders: [{ id: briefs.id, path: "Briefs" }],
+      },
+    ]);
+    expect(await listLibraries(linus)).toEqual([
+      expect.objectContaining({ workspaceId: null, folders: [] }),
+    ]);
   });
 });

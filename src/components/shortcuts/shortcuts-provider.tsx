@@ -6,6 +6,7 @@ import { createContext, use, useEffect, useState } from "react";
 import { useCopyPrompt } from "@/components/prompts/use-copy-prompt";
 import { useSidebar } from "@/components/ui/sidebar";
 import { confirmLeave } from "@/lib/leave-guard";
+import { newPromptPath, workspaceIdFrom } from "@/lib/library/paths";
 import { isKey, isModKey, isPlainKeyPress, isPopupOpen } from "@/lib/shortcuts";
 
 import { CommandPalette } from "./command-palette";
@@ -71,7 +72,8 @@ export function ShortcutsProvider({ children }: { children: React.ReactNode }) {
       if (!isPlainKeyPress(event)) return;
       if (isKey(event, "n")) {
         event.preventDefault();
-        navigate("/prompts/new");
+        // In a workspace, a prompt there.
+        navigate(newPromptPath(workspaceIdFrom(window.location.pathname)));
       } else if (isKey(event, "?")) {
         event.preventDefault();
         setHelpOpen(true);

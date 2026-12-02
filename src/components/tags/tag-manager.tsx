@@ -69,7 +69,14 @@ function failureMessage(failure: ActionFailure, task: string): string {
  * Every tag with how many prompts have it, to keep them tidy: rename a tag,
  * merge it into another, or delete it. Typing in the box above filters them.
  */
-export function TagManager({ tags }: { tags: TagWithCount[] }) {
+export function TagManager({
+  tags,
+  workspaceId = null,
+}: {
+  tags: TagWithCount[];
+  /** The workspace the tags are in, or null for the user's own library. */
+  workspaceId?: string | null;
+}) {
   const filterId = useId();
   const [filter, setFilter] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -86,7 +93,7 @@ export function TagManager({ tags }: { tags: TagWithCount[] }) {
         title="No tags yet"
         description="Add tags to a prompt in its form. They show up here, ready to tidy."
       >
-        <AllPromptsLink />
+        {workspaceId === null ? <AllPromptsLink /> : null}
       </EmptyState>
     );
   }

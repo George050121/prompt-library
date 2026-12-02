@@ -34,12 +34,13 @@ async function EditPrompt({
   // `?optimization=` starts from that suggestion's text, if it's undecided.
   const runId =
     typeof query.optimization === "string" ? query.optimization : undefined;
-  const [prompt, options, run] = await Promise.all([
+  const [prompt, run] = await Promise.all([
     getMyPrompt(id),
-    getMyPromptFormOptions(),
     runId ? getMyOptimization(id, runId) : null,
   ]);
   if (!prompt) notFound();
+  // Folders, categories and tags from the prompt's own library.
+  const options = await getMyPromptFormOptions(prompt.workspaceId);
   const suggestion =
     run?.status === "PENDING"
       ? { id: run.id, body: run.optimizedPrompt, summary: run.summary }

@@ -82,6 +82,23 @@ describe("SearchBox", () => {
     expect(nav.push).toHaveBeenCalledWith("/?q=notes", undefined);
   });
 
+  it("searches a workspace from its page, keeping its filters", async () => {
+    at("/workspaces/w1?folder=none");
+    const { user, box } = renderBox();
+    await user.type(box, "brief{Enter}");
+    expect(nav.push).toHaveBeenCalledWith(
+      "/workspaces/w1?q=brief&folder=none",
+      { scroll: false },
+    );
+  });
+
+  it("opens All prompts from a workspace's other pages", async () => {
+    at("/workspaces/w1/trash");
+    const { user, box } = renderBox();
+    await user.type(box, "brief{Enter}");
+    expect(nav.push).toHaveBeenCalledWith("/?q=brief", undefined);
+  });
+
   it("doesn't search again for the same words", async () => {
     at("/?q=email");
     const { user, box } = renderBox();
