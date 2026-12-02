@@ -29,22 +29,42 @@ Secrets go only into Vercel's settings. Don't paste them into chat, issues, pull
 1. In Vercel, choose **Add New → Project**, and import this repository.
 2. Leave the framework as **Next.js**. Leave the build command as it is: `vercel.json` sets it.
 3. Choose **Deploy**. This first build stops with "DATABASE_URL isn't set for production". That's expected, since the database comes next.
-4. Note the production address Vercel gives the project, under **Settings → Domains**, such as `prompt-library.vercel.app`. The steps below call it _the production address_.
-5. Under **Settings → Environment Variables**, check that **Automatically expose System Environment Variables** is on. Previews need it to know their own address.
+4. Note the production address Vercel gives the project, on the **Domains** page in the project's sidebar, such as `prompt-library.vercel.app`. The steps below call it _the production address_.
+5. On the project's **Environment Variables** page, also in its sidebar, check that **Enable access to System Environment Variables**, at the bottom, is ticked. Previews need it to know their own address.
 6. Under **Settings → Deployment Protection**, check that **Vercel Authentication** is on with **Standard Protection**. Then only members of your Vercel team can open previews. Production stays open to everyone, and the app's own sign-in protects it.
 
-## 2. Create the database
+## 2. Connect the database
 
-Use **Neon's own Vercel integration**, the one installed from Neon, rather than creating a database from Vercel's Storage tab. Neon's integration gives previews no database until you turn on a branch for each preview. It also deletes a preview's branch once its git branch is merged or deleted, which keeps you under the Free plan's 10 branches.
+Use **Neon's own Vercel integration**, which links your Neon account to Vercel. It gives each preview deployment a database branch of its own, and deletes that branch once its git branch is merged or deleted.
 
-1. In the [Neon console](https://console.neon.tech), create a project named `prompt-library`:
+Vercel's Marketplace also offers a **Vercel-managed** Neon integration, which creates a separate Neon organization billed through Vercel. Don't use it here, for two reasons:
+
+- It gives previews the production database unless you tick the right box.
+- It keeps each preview's branch until Vercel deletes the deployment, 6 months later by default. The Free plan allows only 10 branches.
+
+The steps follow [Neon's guide](https://neon.com/docs/guides/neon-managed-vercel-integration).
+
+1. In the [Neon console](https://console.neon.tech), create a project named `prompt-library`, unless you already have one:
    - **Postgres 17**, the version CI and local development use.
    - Region **AWS US East (N. Virginia)**, next to Vercel's default region for functions (Washington, D.C.). A database far from the functions makes every page slower.
-2. Connect it to the Vercel project with Neon's integration, following [Neon's guide](https://neon.com/docs/guides/neon-managed-vercel-integration). When it asks:
-   - **Environments**: leave **Production** on, and turn **Development** off. With Development on, `vercel env pull` would copy the production database's address to your computer.
-   - **Create a database branch for deployment**: turn on **Preview**, not Production. Each preview then gets a branch of its own.
+2. In the Neon project, open **Integrations**. Choose **Add** under Vercel, then **Install from Vercel Marketplace**.
+3. On Vercel's page, choose **Install**. In the "Install Neon" window, choose **Link Existing Neon Account**, then **Continue**. Don't choose **Create New Neon Account**: that's the Vercel-managed integration.
+4. When Vercel asks which projects can use the integration, choose **Specific Projects** and pick this one.
+5. Back in Neon, the **Integrate Neon** dialog asks:
+   - **Vercel project**: this one.
+   - **Neon project** and **Production branch**: `prompt-library` and its default branch, `production`. Leave the database and role as they are.
+   - **Create a branch for your development environment**: off.
    - **Automatically delete obsolete Neon branches**: on.
-3. Back in Vercel, under **Settings → Environment Variables**, check that `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are there for **Production** only. If they're listed for Preview too, delete the Preview copies: those point at production, and Neon gives each preview its own when it deploys.
+
+   Choose **Connect**, then **Done**.
+
+6. In Vercel, open the project's **Environment Variables** page. Check that `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are listed for **Production** and **Development**, and not for Preview. Neon gives each preview deployment its own copies when it deploys. Leave all four as they are.
+
+If a window asks for **Environments**, **Create database branch for deployment** and a **Custom Prefix**, you're in the Vercel-managed integration. Close it without choosing **Connect**, and start again from step 2. The two integrations can't both be connected to one Vercel project.
+
+The Development copies point at the production database. Only `vercel env pull` and `vercel dev` use them, so don't run those for this project: `vercel env pull` would write the production address into your `.env.local`. Develop against the local database instead, as the [README](../README.md) describes.
+
+To change these settings later, open **Integrations** in the Neon project and choose **Manage** under Vercel.
 
 The app connects with `DATABASE_URL`, Neon's pooled address. Migrations use `DATABASE_URL_UNPOOLED`, the direct one, since they need a connection that stays open. With another database host, set `DATABASE_URL_UNPOOLED` to its direct address if `DATABASE_URL` is a pooled one.
 
@@ -52,15 +72,16 @@ Each preview's branch starts as a copy of the production data at that moment, so
 
 ## 3. Make the GitHub OAuth apps
 
-On GitHub, go to **Settings → Developer settings → OAuth Apps → New OAuth App**.
+On GitHub, go to **Settings → Developer settings → OAuth Apps** ([github.com/settings/developers](https://github.com/settings/developers)), and choose **New OAuth App**.
 
 **For production** (needed):
 
 - **Application name**: `Prompt Library`
 - **Homepage URL**: the production address, such as `https://prompt-library.vercel.app`
 - **Authorization callback URL**: the production address followed by `/api/auth/callback/github`
+- **Enable Device Flow**: off
 
-Create it, then generate a client secret. Keep the page open for step 4.
+Choose **Register application**, then **Generate a new client secret**. GitHub shows the secret only once, so keep the page open for step 4.
 
 **For previews** (optional, so you can sign in to previews):
 
@@ -72,22 +93,36 @@ GitHub notes that wildcard matching is less safe. Here, GitHub would send a sign
 
 ## 4. Set the environment variables
 
-In Vercel, under **Settings → Environment Variables**, add these. Choose the environment for each one. Mark every secret as **Sensitive**, so no one can read it back from the dashboard.
+On the project's **Environment Variables** page, choose **Add Environment Variable**. For each variable:
 
-| Variable                 | Secret | Production                                                                                              | Preview                                                                       |
+- **Type**: **Secret** where the table says so, so no one can read the value back from the dashboard. **Config** for the rest.
+- **Key**: type the name rather than pasting it. A pasted name can carry a hidden space, which Vercel rejects as an invalid character.
+- **Environments**: only the ones the table gives a value for.
+
+**Add new variable** puts several variables in one dialog, but they all get the same type and environments. So it takes four rounds: Production secrets, Production config, Preview secrets and Preview config.
+
+For each new random value, run this on your computer. It copies a new value to the clipboard without showing it, so you can paste it straight into Vercel. Run it again for each variable, so no two share a value.
+
+```bash
+openssl rand -base64 32 | pbcopy
+```
+
+`pbcopy` is macOS only. Elsewhere, run `openssl rand -base64 32` and copy what it prints.
+
+| Variable                 | Type   | Production                                                                                              | Preview                                                                       |
 | ------------------------ | ------ | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `DATABASE_URL`           | Yes    | Set by Neon (step 2)                                                                                    | Set by Neon for each preview. Don't add it                                    |
-| `DATABASE_URL_UNPOOLED`  | Yes    | Set by Neon (step 2)                                                                                    | Set by Neon for each preview. Don't add it                                    |
-| `PREVIEW_DATABASE`       | No     | Leave it out                                                                                            | `separate`, which says previews have their own database                       |
-| `BETTER_AUTH_SECRET`     | Yes    | A new random value: `openssl rand -base64 32`                                                           | Another new random value                                                      |
-| `BETTER_AUTH_URL`        | No     | The production address, such as `https://prompt-library.vercel.app`                                     | Leave it out: previews use their own address                                  |
-| `GITHUB_CLIENT_ID`       | No     | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
-| `GITHUB_CLIENT_SECRET`   | Yes    | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
-| `ANTHROPIC_API_KEY`      | Yes    | A key from the Claude Console workspace for this app ([AI usage limits](production.md#ai-usage-limits)) | Leave it out to keep the AI features off in previews, or add a key of its own |
-| `CRON_SECRET`            | Yes    | A new random value: `openssl rand -base64 32`. Vercel Cron uses it to empty the trash                   | Leave it out: cron jobs only run in production                                |
-| `ANTHROPIC_MODEL`        | No     | Optional. Defaults to `claude-opus-5-5`                                                                 | Optional                                                                      |
-| `AI_DAILY_LIMIT`         | No     | Optional. AI requests per person per day. Defaults to 50                                                | Optional                                                                      |
-| `NEXT_PUBLIC_SENTRY_DSN` | No     | Optional. Turns on [error monitoring](production.md#error-monitoring)                                   | Optional                                                                      |
+| `DATABASE_URL`           |        | Set by Neon (step 2)                                                                                    | Set by Neon for each preview. Don't add it                                    |
+| `DATABASE_URL_UNPOOLED`  |        | Set by Neon (step 2)                                                                                    | Set by Neon for each preview. Don't add it                                    |
+| `PREVIEW_DATABASE`       | Config | Leave it out                                                                                            | `separate`, which says previews have their own database                       |
+| `BETTER_AUTH_SECRET`     | Secret | A new random value                                                                                      | Another new random value                                                      |
+| `BETTER_AUTH_URL`        | Config | The production address, such as `https://prompt-library.vercel.app`, with no `/` at the end             | Leave it out: previews use their own address                                  |
+| `GITHUB_CLIENT_ID`       | Config | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
+| `GITHUB_CLIENT_SECRET`   | Secret | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
+| `ANTHROPIC_API_KEY`      | Secret | A key from the Claude Console workspace for this app ([AI usage limits](production.md#ai-usage-limits)) | Leave it out to keep the AI features off in previews, or add a key of its own |
+| `CRON_SECRET`            | Secret | A new random value. Vercel Cron uses it to empty the trash                                              | Leave it out: cron jobs only run in production                                |
+| `ANTHROPIC_MODEL`        | Config | Optional. Defaults to `claude-opus-5-5`                                                                 | Optional                                                                      |
+| `AI_DAILY_LIMIT`         | Config | Optional. AI requests per person per day. Defaults to 50                                                | Optional                                                                      |
+| `NEXT_PUBLIC_SENTRY_DSN` | Config | Optional. Turns on [error monitoring](production.md#error-monitoring)                                   | Optional                                                                      |
 
 Use new values here, not the ones in your `.env.local`. If the local GitHub client secret was ever shared, regenerate it too.
 
@@ -123,12 +158,14 @@ From now on, every merge to `main` deploys production.
 
 ## If something goes wrong
 
-| What you see                                                                             | What to do                                                                                                                |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| A preview build says "Stopped before changing any database"                              | Turn on Neon's database branch for each preview (step 2), then set `PREVIEW_DATABASE` to `separate` for Preview (step 4)  |
-| "DATABASE_URL isn't set for production"                                                  | Connect the database (step 2), then redeploy                                                                              |
-| "DATABASE_URL isn't set for this preview"                                                | Neon's branch for each preview isn't on (step 2)                                                                          |
-| GitHub says "The redirect_uri is not associated with this application"                   | The OAuth app's callback URL doesn't match the address you signed in on. Check it against step 3                          |
-| Sign-in fails on `….vercel.app`, while the custom domain works                           | `BETTER_AUTH_URL` is the custom domain. In **Settings → Domains**, redirect the `vercel.app` address to the custom domain |
-| The build ends with "Secrets could reach the browser", naming a variable                 | That secret's value is in a file browsers download. Find where the code uses it, and keep it on the server                |
-| The browser console on a preview shows Content Security Policy errors from `vercel.live` | That's the Vercel Toolbar. Turn it off for the project, under **Settings → General → Vercel Toolbar**                     |
+| What you see                                                                                | What to do                                                                                                                        |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| A preview build says "Stopped before changing any database"                                 | Check that Neon's own integration is connected (step 2), then set `PREVIEW_DATABASE` to `separate` for Preview (step 4)           |
+| "DATABASE_URL isn't set for production"                                                     | Check that `DATABASE_URL` is listed for Production (step 2, item 6), then redeploy                                                |
+| "DATABASE_URL isn't set for this preview"                                                   | Neon didn't make a branch for this preview. Check that Neon's own integration is connected, not the Vercel-managed one (step 2)   |
+| A window asks for Environments, "Create database branch for deployment" and a Custom Prefix | That's the Vercel-managed integration. Close it without connecting, and connect from Neon instead (step 2)                        |
+| Vercel says a variable's name has invalid characters, though it looks right                 | The name has a hidden space or other character from pasting. Clear the **Key** field and type the name                            |
+| GitHub says "The redirect_uri is not associated with this application"                      | The OAuth app's callback URL doesn't match the address you signed in on. Check it against step 3                                  |
+| Sign-in fails on `….vercel.app`, while the custom domain works                              | `BETTER_AUTH_URL` is the custom domain. On the project's **Domains** page, redirect the `vercel.app` address to the custom domain |
+| The build ends with "Secrets could reach the browser", naming a variable                    | That secret's value is in a file browsers download. Find where the code uses it, and keep it on the server                        |
+| The browser console on a preview shows Content Security Policy errors from `vercel.live`    | That's the Vercel Toolbar. Turn it off for the project, under **Settings → General → Vercel Toolbar**                             |
