@@ -58,11 +58,14 @@ function ActiveLibraryLinks() {
 
 export function AppSidebar({
   folders,
+  workspaces,
   categories,
   tags,
 }: {
   /** The Folders section, rendered on the server (see SidebarFolders). */
   folders: React.ReactNode;
+  /** The Workspaces section, rendered on the server (see SidebarWorkspaces). */
+  workspaces: React.ReactNode;
   /** The Categories section, rendered on the server (see SidebarCategories). */
   categories: React.ReactNode;
   /** The Tags section, rendered on the server (see SidebarTags). */
@@ -106,6 +109,7 @@ export function AppSidebar({
           </SidebarGroup>
 
           {folders}
+          {workspaces}
           {categories}
 
           {tags}
