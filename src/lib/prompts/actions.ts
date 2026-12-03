@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import type { z } from "zod";
 
+import { copyToOwnLibrary } from "@/lib/import-export/service";
 import { requireUser } from "@/lib/session";
 import { WorkspaceNotFoundError } from "@/lib/workspaces/service";
 
@@ -313,6 +314,25 @@ export async function restorePromptsAction(
   const parsed = promptIdsSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   return bulk(() => service.restorePrompts(userId, parsed.data.ids), count);
+}
+
+/**
+ * Copies a workspace's prompt into the user's own library, unfiled. Returns
+ * the copy's ID, for opening it.
+ */
+export async function copyToMyLibraryAction(
+  id: string,
+): Promise<ActionResult<{ id: string }>> {
+  const { id: userId } = await requireUser();
+  let copyId: string;
+  try {
+    copyId = await copyToOwnLibrary(userId, id);
+  } catch (error) {
+    return failure(error);
+  }
+  // The sidebar lists the category and tags the copy may have added.
+  refresh();
+  return { ok: true, data: { id: copyId } };
 }
 
 // The action below ends by opening another page. On success it redirects
