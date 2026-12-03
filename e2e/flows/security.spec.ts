@@ -42,20 +42,20 @@ test("the policy blocks scripts from other sites", async ({
   cspViolations,
 }) => {
   await page.goto("/");
-  const blocked = await page.evaluate(
-    () =>
-      new Promise<string>((resolve) => {
-        document.addEventListener("securitypolicyviolation", (event) =>
-          resolve(`${event.effectiveDirective} ${event.blockedURI}`),
-        );
-        const script = document.createElement("script");
-        script.src = "https://example.com/injected.js";
-        document.head.append(script);
-      }),
-  );
-  expect(blocked).toBe("script-src-elem https://example.com/injected.js");
+  await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.src = "https://example.com/injected.js";
+    document.head.append(script);
+  });
+  // The script is blocked, and it's the only violation.
+  await expect
+    .poll(() => [...cspViolations])
+    .toEqual([
+      expect.stringMatching(
+        /^script-src-elem https:\/\/example\.com\/injected\.js( |$)/,
+      ),
+    ]);
   // That violation was the point; any other would still fail the test.
-  expect(cspViolations).toHaveLength(1);
   cspViolations.length = 0;
 });
 
