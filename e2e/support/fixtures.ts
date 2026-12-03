@@ -49,14 +49,25 @@ export const test = base.extend<
   cspViolations: [
     async ({ page }, use) => {
       const violations: string[] = [];
-      // Chrome reports each one as a console error.
-      page.on("console", (message) => {
-        if (
-          message.type() === "error" &&
-          message.text().includes("Content Security Policy")
-        ) {
-          violations.push(message.text());
-        }
+      // Every violation the page reports, such as "script-src-elem
+      // https://example.com/a.js", with where it happened. That includes ones
+      // the page catches itself, which Chrome doesn't log.
+      await page.exposeFunction("reportCspViolation", (violation: string) => {
+        violations.push(violation);
+      });
+      await page.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          const where = event.sourceFile
+            ? ` at ${event.sourceFile}:${event.lineNumber}:${event.columnNumber}`
+            : "";
+          (
+            window as unknown as {
+              reportCspViolation: (violation: string) => void;
+            }
+          ).reportCspViolation(
+            `${event.effectiveDirective} ${event.blockedURI}${where}`,
+          );
+        });
       });
       await use(violations);
       expect(violations, "Content Security Policy violations").toEqual([]);
