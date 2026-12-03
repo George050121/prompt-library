@@ -1,13 +1,15 @@
 import type { NextRequest } from "next/server";
 
+import { claudeCodeZip } from "@/lib/import-export/claude-code";
 import { exportFileName, isExportType } from "@/lib/import-export/format";
 import { markdownZip } from "@/lib/import-export/markdown-zip";
 import { exportLibrary } from "@/lib/import-export/service";
 import { getCurrentUser } from "@/lib/session";
 
-// Downloads the signed-in user's library, or one folder of it, as a JSON file
-// or a zip of Markdown files. The app fetches it (see ExportLink) and shows
-// a problem's plain text as a message; opened as a link, the text is the page.
+// Downloads the signed-in user's library, or one folder of it, as a JSON
+// file, a zip of Markdown files, or a zip of Claude Code commands. The app
+// fetches it (see ExportLink) and shows a problem's plain text as a message;
+// opened as a link, the text is the page.
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -20,7 +22,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const type = searchParams.get("type") ?? "json";
   if (!isExportType(type)) {
-    return text("Export as JSON or as Markdown.", 400);
+    return text("Export as JSON, Markdown or Claude Code commands.", 400);
   }
   const folderId = searchParams.get("folder") ?? undefined;
   const now = new Date();
@@ -43,7 +45,8 @@ export async function GET(request: NextRequest) {
       },
     });
   }
-  return new Response(markdownZip(file), {
+  const zip = type === "claude-code" ? claudeCodeZip(file) : markdownZip(file);
+  return new Response(zip, {
     headers: { ...headers, "content-type": "application/zip" },
   });
 }

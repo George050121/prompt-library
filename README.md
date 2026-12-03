@@ -46,7 +46,9 @@ Sign in with your GitHub account. Everything you save is private to you.
 
 **Trash.** Deleting a prompt moves it to the trash, where you can restore it for 30 days. After that it's deleted for good.
 
-**Import and export.** **Settings** exports your library as a JSON file, or as Markdown files in a zip, and **Import** brings prompts in from JSON or Markdown files, or from text you paste.
+**Import and export.** **Settings** exports your library as a JSON file, or as Markdown files in a zip, and **Import** brings prompts in from JSON or Markdown files, or from text you paste. A folder's **Export** does the same for that folder.
+
+**Claude Code commands.** Export your library from **Settings**, or any folder, yours or a workspace's, from its **Export** menu, as **Claude Code commands**: a zip to unzip at the top of a repository. Each prompt becomes a skill in `.claude/skills/`, so `/review-my-code` runs "Review my code" in Claude Code there. Its variables become the command's arguments, such as `/release-notes "the v2 changes" developers`. Only people run these commands: Claude doesn't start them on its own.
 
 ## Tech stack
 

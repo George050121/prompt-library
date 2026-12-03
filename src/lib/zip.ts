@@ -44,6 +44,14 @@ function dosDateTime(date: Date): { time: number; date: number } {
 const VERSION = 20;
 const UTF8_NAMES = 0x0800;
 const MSDOS_DIRECTORY = 0x10;
+// Made on Unix, in the high byte of "version made by". Unzip tools then take
+// names as they are, rather than as MS-DOS characters: macOS's unzip ignores
+// the UTF-8 flag and garbles a name such as "代码审查" in a zip made on MS-DOS.
+const MADE_ON_UNIX = 3 << 8;
+// Unix file types and permissions, in the high 16 bits of the attributes,
+// which tools read for a zip made on Unix: rw-r--r-- and rwxr-xr-x.
+const UNIX_FILE = 0o100644 << 16;
+const UNIX_DIRECTORY = 0o040755 << 16;
 
 /** A zip file with these entries, each dated `modified`. */
 export function createZip(
@@ -86,7 +94,7 @@ export function createZip(
     const record = new Uint8Array(46 + name.length);
     const c = new DataView(record.buffer);
     c.setUint32(0, 0x02014b50, true);
-    c.setUint16(4, VERSION, true);
+    c.setUint16(4, MADE_ON_UNIX | VERSION, true);
     c.setUint16(6, VERSION, true);
     c.setUint16(8, UTF8_NAMES, true);
     c.setUint16(10, 0, true);
@@ -100,7 +108,13 @@ export function createZip(
     c.setUint16(32, 0, true); // comment
     c.setUint16(34, 0, true); // disk
     c.setUint16(36, 0, true); // internal attributes
-    c.setUint32(38, entry.data === undefined ? MSDOS_DIRECTORY : 0, true);
+    c.setUint32(
+      38,
+      entry.data === undefined
+        ? (UNIX_DIRECTORY | MSDOS_DIRECTORY) >>> 0
+        : UNIX_FILE >>> 0,
+      true,
+    );
     c.setUint32(42, offset, true);
     record.set(name, 46);
 

@@ -52,6 +52,36 @@ describe("ExportLink", () => {
     );
   });
 
+  it("says what to do with Claude Code commands", async () => {
+    download.mockResolvedValue({
+      ok: true,
+      fileName: "prompt-library-claude-code-2026-12-03.zip",
+    });
+    render(
+      <ExportLink type="claude-code" folderId="f1">
+        Claude Code commands
+      </ExportLink>,
+    );
+
+    fireEvent.click(screen.getByRole("link", { name: "Claude Code commands" }));
+
+    expect(download).toHaveBeenCalledWith(
+      "/api/export?type=claude-code&folder=f1",
+      "prompt-library-claude-code.zip",
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Downloaded prompt-library-claude-code-2026-12-03.zip",
+        {
+          id: "export-toast",
+          description:
+            "Unzip it at the top of a repository. In Claude Code there, each prompt runs as a /command.",
+          duration: 10_000,
+        },
+      ),
+    );
+  });
+
   it("says why when the export fails", async () => {
     download.mockResolvedValue({
       ok: false,

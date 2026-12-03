@@ -12,7 +12,10 @@ import {
 
 import { ExportLink } from "./export-link";
 
-/** Downloads a folder and its subfolders, as JSON or as Markdown files. */
+/**
+ * Downloads a folder and its subfolders, as JSON, as Markdown files, or as
+ * Claude Code commands.
+ */
 export function ExportMenu({ folderId }: { folderId: string }) {
   return (
     <DropdownMenu>
@@ -32,6 +35,12 @@ export function ExportMenu({ folderId }: { folderId: string }) {
           render={<ExportLink type="markdown" folderId={folderId} />}
         >
           Markdown files (.zip)
+        </DropdownMenuLinkItem>
+        <DropdownMenuLinkItem
+          closeOnClick
+          render={<ExportLink type="claude-code" folderId={folderId} />}
+        >
+          Claude Code commands (.zip)
         </DropdownMenuLinkItem>
       </DropdownMenuContent>
     </DropdownMenu>

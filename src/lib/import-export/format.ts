@@ -172,7 +172,8 @@ export function folderPathKey(path: FolderPath | null | undefined): string {
   return (path ?? []).map((name) => name.toLowerCase()).join("\u0000");
 }
 
-export const EXPORT_TYPES = ["json", "markdown"] as const;
+/** A JSON file, a zip of Markdown files, or a zip of Claude Code commands. */
+export const EXPORT_TYPES = ["json", "markdown", "claude-code"] as const;
 export type ExportType = (typeof EXPORT_TYPES)[number];
 
 export const isExportType = (value: unknown): value is ExportType =>
@@ -180,7 +181,8 @@ export const isExportType = (value: unknown): value is ExportType =>
 
 /**
  * The name of a downloaded export, such as "prompt-library-2026-11-30.json"
- * or, for a folder, "prompt-library-emails-2026-11-30.zip".
+ * or, for a folder, "prompt-library-emails-2026-11-30.zip". Claude Code
+ * commands are "prompt-library-claude-code-emails-2026-11-30.zip".
  */
 export function exportFileName(
   type: ExportType,
@@ -196,8 +198,10 @@ export function exportFileName(
     .replace(/^-+|-+$/g, "");
   const day = date.toISOString().slice(0, 10);
   const extension = type === "json" ? "json" : "zip";
+  const kind = type === "claude-code" ? "claude-code" : "";
   return (
-    ["prompt-library", slug, day].filter(Boolean).join("-") + `.${extension}`
+    ["prompt-library", kind, slug, day].filter(Boolean).join("-") +
+    `.${extension}`
   );
 }
 

@@ -13,6 +13,7 @@ function readZip(zip: Uint8Array) {
   const entries = [];
   for (let index = 0; index < count; index++) {
     expect(view.getUint32(offset, true)).toBe(0x02014b50);
+    const madeBy = view.getUint16(offset + 4, true);
     const flags = view.getUint16(offset + 8, true);
     const crc = view.getUint32(offset + 16, true);
     const size = view.getUint32(offset + 24, true);
@@ -25,7 +26,14 @@ function readZip(zip: Uint8Array) {
     expect(view.getUint32(local, true)).toBe(0x04034b50);
     const start = local + 30 + view.getUint16(local + 26, true);
     const data = zip.subarray(start, start + size);
-    entries.push({ name, flags, crc, attributes, data: decoder.decode(data) });
+    entries.push({
+      name,
+      madeBy,
+      flags,
+      crc,
+      attributes,
+      data: decoder.decode(data),
+    });
     expect(crc32(data)).toBe(crc);
     offset += 46 + nameLength;
   }
@@ -57,8 +65,22 @@ describe("createZip", () => {
     ]);
     // Names are marked UTF-8, and the folder is marked as one.
     expect(entries.every((entry) => entry.flags & 0x0800)).toBe(true);
-    expect(entries[0]!.attributes).toBe(0x10);
-    expect(entries[1]!.attributes).toBe(0);
+    expect(entries[0]!.attributes & 0x10).toBe(0x10);
+    expect(entries[1]!.attributes & 0x10).toBe(0);
+  });
+
+  it("says it was made on Unix, with the usual permissions", () => {
+    // So unzip tools take names as they are, rather than as MS-DOS ones.
+    const entries = readZip(
+      createZip(
+        [{ path: "代码审查/" }, { path: "代码审查/SKILL.md", data: "x" }],
+        new Date("2026-11-30T12:34:56Z"),
+      ),
+    );
+    expect(entries.map((entry) => entry.madeBy >> 8)).toEqual([3, 3]);
+    expect(entries.map((entry) => entry.attributes >>> 16)).toEqual([
+      0o040755, 0o100644,
+    ]);
   });
 
   it("dates entries in MS-DOS format", () => {

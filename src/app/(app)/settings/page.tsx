@@ -45,8 +45,9 @@ function ImportExport() {
           <p className="flex-1 text-sm text-muted-foreground">
             Every prompt with its folder, category and tags. A JSON file keeps
             everything and can be imported again; Markdown is a file for each
-            prompt, to read in other apps. To export one folder, use Export on
-            its page.
+            prompt, to read in other apps. Claude Code commands go in a
+            repository, so each prompt runs as a /command there. To export one
+            folder, use Export on its page.
           </p>
           <div className="flex flex-wrap gap-2">
             <ExportLink type="json" className={outline}>
@@ -56,6 +57,10 @@ function ImportExport() {
             <ExportLink type="markdown" className={outline}>
               <Download data-icon="inline-start" aria-hidden />
               Markdown (.zip)
+            </ExportLink>
+            <ExportLink type="claude-code" className={outline}>
+              <Download data-icon="inline-start" aria-hidden />
+              Claude Code (.zip)
             </ExportLink>
           </div>
         </div>
