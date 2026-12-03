@@ -83,8 +83,9 @@ test("a teammate copies a shared prompt to her library and edits the copy", asyn
     theirs.getByRole("navigation", { name: "1 version" }).getByRole("link"),
   ).toHaveText([/^Version 1Current.*Created · .*Copied from Design team$/]);
 
-  // She edits her copy.
-  await theirs.goto(`/prompts/${copyId}/edit`);
+  // She edits her copy. A link, rather than loading the page, so the form is
+  // ready before she types.
+  await theirs.getByRole("link", { name: "Edit the prompt" }).click();
   await theirs
     .getByRole("textbox", { name: "Prompt" })
     .fill("Summarize the changes in {{version}} for customers.");
