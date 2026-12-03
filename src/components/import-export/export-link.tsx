@@ -6,8 +6,17 @@ import { toast } from "sonner";
 import { downloadExport } from "@/lib/import-export/download";
 import { exportHref, type ExportType } from "@/lib/import-export/format";
 
-const fallbackName = (type: ExportType) =>
-  type === "json" ? "prompt-library.json" : "prompt-library.zip";
+const FALLBACK_NAMES: Record<ExportType, string> = {
+  json: "prompt-library.json",
+  markdown: "prompt-library.zip",
+  "claude-code": "prompt-library-claude-code.zip",
+};
+
+/** What to do with a downloaded export, where that isn't obvious. */
+const NEXT_STEPS: Partial<Record<ExportType, string>> = {
+  "claude-code":
+    "Unzip it at the top of a repository. In Claude Code there, each prompt runs as a /command.",
+};
 
 /**
  * A link that downloads an export, with a message while it's prepared and
@@ -39,9 +48,16 @@ export function ExportLink({
     }
     event.preventDefault();
     const id = toast.loading("Preparing your export…");
-    void downloadExport(href, fallbackName(type)).then((result) => {
-      if (result.ok) toast.success(`Downloaded ${result.fileName}`, { id });
-      else toast.error(result.message, { id });
+    void downloadExport(href, FALLBACK_NAMES[type]).then((result) => {
+      if (!result.ok) {
+        toast.error(result.message, { id });
+        return;
+      }
+      const description = NEXT_STEPS[type];
+      toast.success(`Downloaded ${result.fileName}`, {
+        id,
+        ...(description && { description, duration: 10_000 }),
+      });
     });
   }
 

@@ -22,6 +22,15 @@ describe("exportFileName", () => {
       "prompt-library-2026-11-30.zip",
     );
   });
+
+  it("says when it's Claude Code commands", () => {
+    expect(exportFileName("claude-code", null, day)).toBe(
+      "prompt-library-claude-code-2026-11-30.zip",
+    );
+    expect(exportFileName("claude-code", "Code review", day)).toBe(
+      "prompt-library-claude-code-code-review-2026-11-30.zip",
+    );
+  });
 });
 
 describe("exportHref", () => {
