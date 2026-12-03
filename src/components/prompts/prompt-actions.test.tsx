@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
 import {
+  copyToMyLibraryAction,
   deletePromptAction,
   duplicatePromptAction,
   recordPromptCopyAction,
@@ -14,6 +15,7 @@ import { ownLibrary } from "@/test/libraries";
 import { PromptActions } from "./prompt-actions";
 
 vi.mock("@/lib/prompts/actions", () => ({
+  copyToMyLibraryAction: vi.fn(),
   duplicatePromptAction: vi.fn(),
   deletePromptAction: vi.fn(),
   restorePromptAction: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push, replace }),
 }));
 
+const copyAction = vi.mocked(copyToMyLibraryAction);
 const duplicateAction = vi.mocked(duplicatePromptAction);
 const deleteAction = vi.mocked(deletePromptAction);
 const restoreAction = vi.mocked(restorePromptAction);
@@ -40,6 +43,9 @@ const prompt = {
   folder: { id: "emails", name: "Emails" },
 };
 
+// A prompt in a workspace.
+const shared = { ...prompt, id: "p2", workspaceId: "w1", folder: null };
+
 const folders = [
   { id: "work", path: "Work" },
   { id: "emails", path: "Work / Emails" },
@@ -51,11 +57,11 @@ beforeEach(() => {
 });
 
 describe("PromptActions", () => {
-  async function openMenu() {
+  async function openMenu(shown: typeof prompt | typeof shared = prompt) {
     const user = userEvent.setup();
     render(
       <>
-        <PromptActions prompt={prompt} libraries={[ownLibrary(folders)]} />
+        <PromptActions prompt={shown} libraries={[ownLibrary(folders)]} />
         <Toaster />
       </>,
     );
@@ -128,6 +134,59 @@ describe("PromptActions", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This prompt no longer exists.",
+    );
+  });
+
+  it("only offers Copy to my library for a workspace's prompt", async () => {
+    const { menu } = await openMenu();
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Copy to my library" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("copies a workspace's prompt to the user's library and opens the copy", async () => {
+    let finish!: (result: { ok: true; data: { id: string } }) => void;
+    copyAction.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { user, menu } = await openMenu(shared);
+
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Copy to my library" }),
+    );
+    expect(copyAction).toHaveBeenCalledWith("p2");
+    expect(await screen.findByText("Copying…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More actions" })).toBeDisabled();
+
+    finish({ ok: true, data: { id: "copy1" } });
+    expect(
+      await screen.findByText("Copied “Follow-up email” to your library"),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/prompts/copy1"));
+  });
+
+  it("explains why copying to the user's library failed", async () => {
+    copyAction.mockResolvedValue({ ok: false, error: "not_found" });
+    const { user, menu } = await openMenu(shared);
+
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Copy to my library" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This prompt no longer exists.",
+    );
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("says so when copying can't reach the server", async () => {
+    copyAction.mockRejectedValue(new Error("Failed to fetch"));
+    const { user, menu } = await openMenu(shared);
+
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "Copy to my library" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy the prompt. Check your connection and try again.",
     );
   });
 

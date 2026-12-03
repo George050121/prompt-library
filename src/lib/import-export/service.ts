@@ -16,10 +16,11 @@ import {
   libraryOf,
   librarySelect,
   lockLibraries,
+  ownLibrary,
   visibleTo,
 } from "@/lib/library/scope";
 import { PROMPT_LIMITS } from "@/lib/prompts/schemas";
-import { addVersion } from "@/lib/prompts/service";
+import { addVersion, PromptNotFoundError } from "@/lib/prompts/service";
 
 import {
   type DuplicateOption,
@@ -30,6 +31,7 @@ import {
   folderPathKey,
   IMPORT_NOTE,
   type ImportBundle,
+  importBundleSchema,
   type ImportPreview,
   type ImportPrompt,
   type ImportResult,
@@ -434,174 +436,260 @@ export async function importLibrary(
   return prisma.$transaction(
     async (tx) => {
       const target = await libraryFor(userId, workspaceId, tx);
-      // The same locks the folder and category services take, so their
-      // checks for names that are free still hold.
-      await lockLibraries(tx, "folders", target);
-      await lockLibraries(tx, "categories", target);
-      const library = await loadLibrary(tx, target);
-      const result = plan(library, bundle);
-
-      const folderIds = new Map(result.folderIds);
-      const lastOrder = new Map<string | null, number>();
-      for (const folder of library.folders) {
-        lastOrder.set(
-          folder.parentId,
-          Math.max(lastOrder.get(folder.parentId) ?? -1, folder.sortOrder),
-        );
-      }
-      for (const path of result.newFolders) {
-        const parentId =
-          path.length > 1
-            ? folderIds.get(folderPathKey(path.slice(0, -1)))!
-            : null;
-        const sortOrder = (lastOrder.get(parentId) ?? -1) + 1;
-        lastOrder.set(parentId, sortOrder);
-        const { id } = await tx.folder.create({
-          data: {
-            ...target,
-            createdById: userId,
-            name: path.at(-1)!,
-            parentId,
-            sortOrder,
-          },
-          select: { id: true },
-        });
-        folderIds.set(folderPathKey(path), id);
-      }
-
-      const categoryIds = new Map(result.categoryIds);
-      const colors = library.categories.map((category) => category.color);
-      let categoryOrder = Math.max(
-        -1,
-        ...library.categories.map((category) => category.sortOrder),
+      const { counts } = await importInto(
+        tx,
+        userId,
+        target,
+        bundle,
+        duplicates,
+        now,
       );
-      for (const category of result.newCategories) {
-        const color = category.color ?? nextColor(colors);
-        colors.push(color);
-        const { id } = await tx.category.create({
-          data: {
-            ...target,
-            createdById: userId,
-            name: category.name,
-            color,
-            sortOrder: ++categoryOrder,
-          },
-          select: { id: true },
-        });
-        categoryIds.set(category.name.toLowerCase(), id);
-      }
-
-      await tx.tag.createMany({
-        data: result.newTags.map((name) => ({
-          ...target,
-          createdById: userId,
-          name,
-        })),
-        skipDuplicates: true,
-      });
-      const tagIds = new Map(
-        (
-          await tx.tag.findMany({
-            where: target,
-            select: { id: true, name: true },
-          })
-        ).map((tag) => [tag.name, tag.id]),
-      );
-
-      // Titles in each folder, for numbering renamed prompts.
-      const titles = new Map<string | null, string[]>();
-      const titlesIn = (folderId: string | null) => {
-        const list = titles.get(folderId) ?? [];
-        titles.set(folderId, list);
-        return list;
-      };
-      for (const prompt of library.prompts) {
-        titlesIn(prompt.folderId).push(prompt.title);
-      }
-
-      const counts: ImportResult = {
-        created: 0,
-        renamed: 0,
-        replaced: 0,
-        unchanged: 0,
-        skipped: 0,
-        folders: result.newFolders.length,
-        categories: result.newCategories.length,
-        tags: result.newTags.length,
-      };
-      for (const [index, prompt] of bundle.prompts.entries()) {
-        const folderId = prompt.folder
-          ? folderIds.get(folderPathKey(prompt.folder))!
-          : null;
-        const categoryId =
-          prompt.category === undefined
-            ? undefined
-            : prompt.category === null
-              ? null
-              : categoryIds.get(prompt.category.toLowerCase())!;
-        const promptTagIds = prompt.tags?.map((name) => tagIds.get(name)!);
-        const existing = result.duplicates.get(index);
-
-        if (existing && duplicates === "skip") {
-          counts.skipped++;
-          continue;
-        }
-        if (existing && duplicates === "replace") {
-          const changed = await replacePrompt(
-            tx,
-            userId,
-            existing.id,
-            prompt,
-            { categoryId, tagIds: promptTagIds },
-            now,
-          );
-          counts[changed ? "replaced" : "unchanged"]++;
-          continue;
-        }
-
-        const taken = titlesIn(folderId);
-        const title = existing
-          ? availableName(prompt.title, taken, PROMPT_LIMITS.title)
-          : prompt.title;
-        if (existing) counts.renamed++;
-        taken.push(title);
-
-        const updatedAt = pastDate(prompt.updatedAt, now) ?? now;
-        const created = pastDate(prompt.createdAt, now) ?? updatedAt;
-        await tx.prompt.create({
-          data: {
-            ...target,
-            createdById: userId,
-            title,
-            body: prompt.body,
-            description: prompt.description ?? null,
-            folderId,
-            categoryId: categoryId ?? null,
-            ...(prompt.isFavorite && { favorites: { create: { userId } } }),
-            createdAt: created < updatedAt ? created : updatedAt,
-            updatedAt,
-            versions: {
-              create: {
-                version: 1,
-                title,
-                body: prompt.body,
-                source: "MANUAL",
-                note: IMPORT_NOTE,
-                authorId: userId,
-                createdAt: updatedAt,
-              },
-            },
-            tags: {
-              create: (promptTagIds ?? []).map((tagId) => ({ tagId })),
-            },
-          },
-          select: { id: true },
-        });
-        counts.created++;
-      }
       return counts;
     },
     // Thousands of prompts take a while to write.
     { timeout: 120_000, maxWait: 10_000 },
   );
+}
+
+/**
+ * importLibrary's work, inside its transaction, into `target`. New prompts'
+ * first versions get `note`. Also returns the new prompts' IDs, in the
+ * bundle's order.
+ */
+async function importInto(
+  tx: Db,
+  userId: string,
+  target: Library,
+  bundle: ImportBundle,
+  duplicates: DuplicateOption,
+  now: Date,
+  note: string = IMPORT_NOTE,
+): Promise<{ counts: ImportResult; createdIds: string[] }> {
+  // The same locks the folder and category services take, so their
+  // checks for names that are free still hold.
+  await lockLibraries(tx, "folders", target);
+  await lockLibraries(tx, "categories", target);
+  const library = await loadLibrary(tx, target);
+  const result = plan(library, bundle);
+
+  const folderIds = new Map(result.folderIds);
+  const lastOrder = new Map<string | null, number>();
+  for (const folder of library.folders) {
+    lastOrder.set(
+      folder.parentId,
+      Math.max(lastOrder.get(folder.parentId) ?? -1, folder.sortOrder),
+    );
+  }
+  for (const path of result.newFolders) {
+    const parentId =
+      path.length > 1 ? folderIds.get(folderPathKey(path.slice(0, -1)))! : null;
+    const sortOrder = (lastOrder.get(parentId) ?? -1) + 1;
+    lastOrder.set(parentId, sortOrder);
+    const { id } = await tx.folder.create({
+      data: {
+        ...target,
+        createdById: userId,
+        name: path.at(-1)!,
+        parentId,
+        sortOrder,
+      },
+      select: { id: true },
+    });
+    folderIds.set(folderPathKey(path), id);
+  }
+
+  const categoryIds = new Map(result.categoryIds);
+  const colors = library.categories.map((category) => category.color);
+  let categoryOrder = Math.max(
+    -1,
+    ...library.categories.map((category) => category.sortOrder),
+  );
+  for (const category of result.newCategories) {
+    const color = category.color ?? nextColor(colors);
+    colors.push(color);
+    const { id } = await tx.category.create({
+      data: {
+        ...target,
+        createdById: userId,
+        name: category.name,
+        color,
+        sortOrder: ++categoryOrder,
+      },
+      select: { id: true },
+    });
+    categoryIds.set(category.name.toLowerCase(), id);
+  }
+
+  await tx.tag.createMany({
+    data: result.newTags.map((name) => ({
+      ...target,
+      createdById: userId,
+      name,
+    })),
+    skipDuplicates: true,
+  });
+  const tagIds = new Map(
+    (
+      await tx.tag.findMany({
+        where: target,
+        select: { id: true, name: true },
+      })
+    ).map((tag) => [tag.name, tag.id]),
+  );
+
+  // Titles in each folder, for numbering renamed prompts.
+  const titles = new Map<string | null, string[]>();
+  const titlesIn = (folderId: string | null) => {
+    const list = titles.get(folderId) ?? [];
+    titles.set(folderId, list);
+    return list;
+  };
+  for (const prompt of library.prompts) {
+    titlesIn(prompt.folderId).push(prompt.title);
+  }
+
+  const counts: ImportResult = {
+    created: 0,
+    renamed: 0,
+    replaced: 0,
+    unchanged: 0,
+    skipped: 0,
+    folders: result.newFolders.length,
+    categories: result.newCategories.length,
+    tags: result.newTags.length,
+  };
+  const createdIds: string[] = [];
+  for (const [index, prompt] of bundle.prompts.entries()) {
+    const folderId = prompt.folder
+      ? folderIds.get(folderPathKey(prompt.folder))!
+      : null;
+    const categoryId =
+      prompt.category === undefined
+        ? undefined
+        : prompt.category === null
+          ? null
+          : categoryIds.get(prompt.category.toLowerCase())!;
+    const promptTagIds = prompt.tags?.map((name) => tagIds.get(name)!);
+    const existing = result.duplicates.get(index);
+
+    if (existing && duplicates === "skip") {
+      counts.skipped++;
+      continue;
+    }
+    if (existing && duplicates === "replace") {
+      const changed = await replacePrompt(
+        tx,
+        userId,
+        existing.id,
+        prompt,
+        { categoryId, tagIds: promptTagIds },
+        now,
+      );
+      counts[changed ? "replaced" : "unchanged"]++;
+      continue;
+    }
+
+    const taken = titlesIn(folderId);
+    const title = existing
+      ? availableName(prompt.title, taken, PROMPT_LIMITS.title)
+      : prompt.title;
+    if (existing) counts.renamed++;
+    taken.push(title);
+
+    const updatedAt = pastDate(prompt.updatedAt, now) ?? now;
+    const created = pastDate(prompt.createdAt, now) ?? updatedAt;
+    const { id } = await tx.prompt.create({
+      data: {
+        ...target,
+        createdById: userId,
+        title,
+        body: prompt.body,
+        description: prompt.description ?? null,
+        folderId,
+        categoryId: categoryId ?? null,
+        ...(prompt.isFavorite && { favorites: { create: { userId } } }),
+        createdAt: created < updatedAt ? created : updatedAt,
+        updatedAt,
+        versions: {
+          create: {
+            version: 1,
+            title,
+            body: prompt.body,
+            source: "MANUAL",
+            note,
+            authorId: userId,
+            createdAt: updatedAt,
+          },
+        },
+        tags: {
+          create: (promptTagIds ?? []).map((tagId) => ({ tagId })),
+        },
+      },
+      select: { id: true },
+    });
+    createdIds.push(id);
+    counts.created++;
+  }
+  return { counts, createdIds };
+}
+
+/**
+ * Copies a prompt from one of the user's workspaces into their own library,
+ * unfiled, as importing that one prompt would: its title, text, description,
+ * category and tags. Its category and tags become the user's with the same
+ * names, created if they don't have them (a new category keeps its color),
+ * and a title they already have among their unfiled prompts gets a number.
+ * The copy starts its own history, with a first version that says which
+ * workspace it came from, and isn't linked to the original. Throws
+ * PromptNotFoundError if the user can't see the prompt, it's in the trash,
+ * or it isn't in a workspace. Returns the copy's ID.
+ */
+export async function copyToOwnLibrary(
+  userId: string,
+  promptId: string,
+  now = new Date(),
+): Promise<string> {
+  return prisma.$transaction(async (tx) => {
+    const prompt = await tx.prompt.findFirst({
+      where: {
+        id: promptId,
+        deletedAt: null,
+        workspaceId: { not: null },
+        ...visibleTo(userId),
+      },
+      select: {
+        title: true,
+        body: true,
+        description: true,
+        category: { select: { name: true, color: true } },
+        tags: { select: { tag: { select: { name: true } } } },
+        workspace: { select: { name: true } },
+      },
+    });
+    if (!prompt?.workspace) throw new PromptNotFoundError();
+
+    // The prompt passed these checks when it was saved.
+    const bundle = importBundleSchema.parse({
+      categories: prompt.category ? [prompt.category] : [],
+      prompts: [
+        {
+          title: prompt.title,
+          body: prompt.body,
+          description: prompt.description,
+          category: prompt.category?.name ?? null,
+          tags: prompt.tags.map(({ tag }) => tag.name),
+        },
+      ],
+    });
+    const { createdIds } = await importInto(
+      tx,
+      userId,
+      ownLibrary(userId),
+      bundle,
+      "rename",
+      now,
+      `Copied from ${prompt.workspace.name}`,
+    );
+    return createdIds[0]!;
+  });
 }

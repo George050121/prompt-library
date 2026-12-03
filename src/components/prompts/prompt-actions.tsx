@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookCopy,
   CopyPlus,
   FolderInput,
   History,
@@ -39,6 +40,7 @@ import { shorten } from "@/lib/format";
 import {
   type ActionFailure,
   type ActionResult,
+  copyToMyLibraryAction,
   deletePromptAction,
   duplicatePromptAction,
   restorePromptAction,
@@ -105,6 +107,7 @@ export function PromptActions({
   const [moving, setMoving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [duplicating, startDuplicate] = useTransition();
+  const [copying, startCopy] = useTransition();
   const [deleting, startDelete] = useTransition();
   useShortcut("e", () => router.push(`/prompts/${prompt.id}/edit`));
 
@@ -122,6 +125,27 @@ export function PromptActions({
         unstable_rethrow(caught);
         setError(`Couldn't duplicate the prompt. ${OFFLINE}`);
       }
+    });
+  }
+
+  // Copying a workspace's prompt opens the copy, in the user's own library.
+  function copyToMyLibrary() {
+    setError(null);
+    startCopy(async () => {
+      let result: ActionResult<{ id: string }>;
+      try {
+        result = await copyToMyLibraryAction(prompt.id);
+      } catch {
+        setError(`Couldn't copy the prompt. ${OFFLINE}`);
+        return;
+      }
+      if (!result.ok) {
+        setError(failureMessage(result, "copy"));
+        return;
+      }
+      const copyId = result.data.id;
+      toast.success(`Copied “${shorten(prompt.title)}” to your library`);
+      startTransition(() => router.push(`/prompts/${copyId}`));
     });
   }
 
@@ -179,7 +203,7 @@ export function PromptActions({
                 variant="outline"
                 size="icon"
                 aria-label="More actions"
-                disabled={duplicating || deleting}
+                disabled={duplicating || copying || deleting}
               />
             }
           >
@@ -190,6 +214,12 @@ export function PromptActions({
               <CopyPlus />
               Duplicate
             </DropdownMenuItem>
+            {prompt.workspaceId !== null ? (
+              <DropdownMenuItem onClick={copyToMyLibrary}>
+                <BookCopy />
+                Copy to my library
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onClick={() => setMoving(true)}>
               <FolderInput />
               Move to…
@@ -214,7 +244,7 @@ export function PromptActions({
       </div>
 
       <p role="status" className="text-sm text-muted-foreground empty:hidden">
-        {duplicating ? "Duplicating…" : ""}
+        {duplicating ? "Duplicating…" : copying ? "Copying…" : ""}
       </p>
       {error ? (
         <p
