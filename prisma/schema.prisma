@@ -53,6 +53,8 @@ model User {
   createdFolders    Folder[]          @relation("FolderCreatedBy")
   createdCategories Category[]        @relation("CategoryCreatedBy")
   createdTags       Tag[]             @relation("TagCreatedBy")
+  // The prompt versions they made: saved, restored, optimized or imported.
+  promptVersions    PromptVersion[]   @relation("PromptVersionAuthor")
   promptFavorites   PromptFavorite[]
   optimizationRuns  OptimizationRun[]
   aiCalls           AiCall[]
@@ -184,14 +186,20 @@ model PromptVersion {
   body      String
   source    PromptVersionSource @default(MANUAL)
   note      String?
+  // Who made it: saved, restored or accepted it, or imported it. Null for
+  // versions made before authors were recorded, or if they deleted their
+  // account. The version itself stays.
+  authorId  String?
   createdAt DateTime            @default(now())
 
   prompt               Prompt            @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  author               User?             @relation("PromptVersionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   optimizationsAsInput OptimizationRun[] @relation("OptimizationInputVersion")
   // Set when this version was created by accepting an optimization run.
   acceptedOptimization OptimizationRun?  @relation("OptimizationResultVersion")
 
   @@unique([promptId, version])
+  @@index([authorId])
 }
 
 // A prompt someone starred. Favorites are personal: starring a workspace's

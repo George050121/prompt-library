@@ -9,7 +9,7 @@ import {
 import { startTransition, useState } from "react";
 import { toast } from "sonner";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { PersonAvatar, UNNAMED } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,18 +29,6 @@ import type { WorkspaceMemberDTO } from "@/lib/workspaces/service";
 
 import { ConfirmDialog } from "./confirm-dialog";
 import { actionMessage, OFFLINE } from "./messages";
-
-const UNNAMED = "Unnamed member";
-
-function initials(name: string | null) {
-  if (!name) return "?";
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join("");
-}
 
 /**
  * A workspace's members with their roles. Admins get a menu on each row to
@@ -110,12 +98,7 @@ export function MemberList({
               key={member.userId}
               className="flex min-w-0 items-center gap-3 px-4 py-3"
             >
-              <Avatar>
-                {member.image ? (
-                  <AvatarImage src={member.image} alt="" />
-                ) : null}
-                <AvatarFallback>{initials(member.name)}</AvatarFallback>
-              </Avatar>
+              <PersonAvatar person={member} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
                   {name}

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { FolderBreadcrumb } from "@/components/folders/folder-breadcrumb";
 import { OptimizationList } from "@/components/optimizations/optimization-list";
 import { OptimizeButton } from "@/components/optimizations/optimize-button";
+import { PersonAvatar, personName } from "@/components/person-avatar";
 import { FavoriteButton } from "@/components/prompts/favorite-button";
 import { PromptActions } from "@/components/prompts/prompt-actions";
 import {
@@ -49,7 +50,7 @@ async function PromptDetails({
     getMyOptimizationHistory(id, { limit: RECENT_OPTIMIZATIONS }),
   ]);
   if (!details) notFound();
-  const { prompt, folderTrail } = details;
+  const { prompt, folderTrail, lastEditor } = details;
   const now = new Date();
   const aiReady = isClaudeSetUp();
 
@@ -166,6 +167,18 @@ async function PromptDetails({
               <dd>
                 <UpdatedAt date={prompt.updatedAt} now={now} />
               </dd>
+              {/* Only a workspace's prompts have one: see getPromptDetails. */}
+              {lastEditor ? (
+                <>
+                  <dt className="text-muted-foreground">Last edited by</dt>
+                  <dd className="flex min-w-0 items-center gap-1.5">
+                    <PersonAvatar person={lastEditor} size="sm" />
+                    <span className="min-w-0 break-words">
+                      {personName(lastEditor.name)}
+                    </span>
+                  </dd>
+                </>
+              ) : null}
               {/* Copies and test runs both count. */}
               <dt className="text-muted-foreground">Used</dt>
               <dd>

@@ -763,7 +763,11 @@ describe("getPromptHistory", () => {
 
     const history = await getPromptHistory(alice.user.id, prompt.id);
 
-    expect(history?.prompt).toEqual({ id: prompt.id, title: "Short summary" });
+    expect(history?.prompt).toEqual({
+      id: prompt.id,
+      title: "Short summary",
+      workspaceId: null,
+    });
     expect(
       history?.versions.map(({ version, source, note }) => ({
         version,

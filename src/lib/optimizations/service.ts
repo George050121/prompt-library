@@ -250,6 +250,7 @@ export async function acceptOptimization(
       body: run.optimizedBody,
       source: "OPTIMIZED",
       note: versionNote(run.summary),
+      authorId: userId,
     });
     await tx.prompt.update({
       where: { id: promptId },

@@ -129,6 +129,7 @@ type Tx = Prisma.TransactionClient;
 /**
  * Saves a new version after the latest one and returns its ID and number.
  * Call it inside a transaction that also updates the prompt's title and body.
+ * `authorId` is the person making it.
  */
 export async function addVersion(
   tx: Tx,
@@ -138,6 +139,7 @@ export async function addVersion(
     body: string;
     source: PromptVersionSource;
     note: string | null;
+    authorId: string;
   },
 ): Promise<{ id: string; version: number }> {
   const latest = await tx.promptVersion.findFirst({
@@ -321,6 +323,7 @@ export async function createPrompt(
             body: input.body,
             source: "MANUAL",
             note: input.note ?? null,
+            authorId: userId,
           },
         },
         tags: { create: tagIds.map((tagId) => ({ tagId })) },
@@ -355,10 +358,22 @@ function libraryOfPrompt(userId: string, prompt: PromptDTO): Library {
 }
 
 /** A prompt and the folders above it, for the prompt's page. */
+/** Someone who made a version, as history and the prompt's page show them. */
+export type VersionAuthor = {
+  id: string;
+  name: string | null;
+  image: string | null;
+};
+
 export type PromptDetails = {
   prompt: PromptDTO;
   /** The prompt's folder and its parents, top level first. Empty if unfiled. */
   folderTrail: FolderCrumb[];
+  /**
+   * Who made the current version, for a prompt in a workspace. Null in the
+   * user's own library, where it's always them, and when it isn't known.
+   */
+  lastEditor: VersionAuthor | null;
 };
 
 export async function getPromptDetails(
@@ -367,15 +382,25 @@ export async function getPromptDetails(
 ): Promise<PromptDetails | null> {
   const prompt = await getPrompt(userId, id);
   if (!prompt) return null;
-  const folders = prompt.folder
-    ? await prisma.folder.findMany({
-        where: libraryOfPrompt(userId, prompt),
-        select: { id: true, name: true, parentId: true },
-      })
-    : [];
+  const [folders, latest] = await Promise.all([
+    prompt.folder
+      ? prisma.folder.findMany({
+          where: libraryOfPrompt(userId, prompt),
+          select: { id: true, name: true, parentId: true },
+        })
+      : [],
+    prompt.workspaceId !== null
+      ? prisma.promptVersion.findFirst({
+          where: { promptId: id },
+          orderBy: { version: "desc" },
+          select: { author: { select: { id: true, name: true, image: true } } },
+        })
+      : null,
+  ]);
   return {
     prompt,
     folderTrail: prompt.folder ? folderTrail(folders, prompt.folder.id) : [],
+    lastEditor: latest?.author ?? null,
   };
 }
 
@@ -454,6 +479,7 @@ export async function updatePrompt(
         body,
         source: accepted ? "OPTIMIZED" : "MANUAL",
         note: input.note ?? null,
+        authorId: userId,
       });
       if (accepted) {
         await tx.optimizationRun.update({
@@ -510,6 +536,9 @@ const versionSummarySelect = {
   source: true,
   note: true,
   createdAt: true,
+  // Null for versions made before authors were recorded, or whose author
+  // deleted their account.
+  author: { select: { id: true, name: true, image: true } },
 } satisfies Prisma.PromptVersionSelect;
 
 /** A version in a prompt's history, without its text. */
@@ -521,7 +550,8 @@ export type VersionSummary = Prisma.PromptVersionGetPayload<{
 export type VersionDTO = VersionSummary & { body: string };
 
 export type PromptHistory = {
-  prompt: { id: string; title: string };
+  /** `workspaceId` is null for a prompt in the user's own library. */
+  prompt: { id: string; title: string; workspaceId: string | null };
   /** Every version, newest (the current one) first. */
   versions: VersionSummary[];
   /** The version being looked at: the one asked for, or else the current one. */
@@ -546,7 +576,7 @@ export async function getPromptHistory(
   const [prompt, versions] = await Promise.all([
     prisma.prompt.findFirst({
       where: { id: promptId, deletedAt: null, ...visibleTo(userId) },
-      select: { id: true, title: true, body: true },
+      select: { id: true, title: true, body: true, workspaceId: true },
     }),
     prisma.promptVersion.findMany({
       where: { promptId },
@@ -580,7 +610,11 @@ export async function getPromptHistory(
   if (!selected) return null;
 
   return {
-    prompt: { id: prompt.id, title: prompt.title },
+    prompt: {
+      id: prompt.id,
+      title: prompt.title,
+      workspaceId: prompt.workspaceId,
+    },
     versions,
     selected,
     compared: withText.find((v) => v.version === comparedNumber) ?? null,
@@ -627,6 +661,7 @@ export async function restoreVersion(
       body: old.body,
       source: "RESTORED",
       note: `Restored from version ${version}`,
+      authorId: userId,
     });
     await tx.prompt.update({
       where: { id: promptId },
