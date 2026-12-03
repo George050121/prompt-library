@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { PersonAvatar, personName } from "@/components/person-avatar";
 import { RestoreVersionButton } from "@/components/prompts/restore-version-button";
 import { TemplateText } from "@/components/prompts/template-text";
 import { VersionControls } from "@/components/prompts/version-controls";
@@ -49,6 +50,10 @@ async function History({
   const current = versions[0]!.version;
   const isCurrent = selected.version === current;
   const now = new Date();
+  // Only a workspace's prompts say who made each version: in the user's own
+  // library it's always them.
+  const showAuthors = prompt.workspaceId !== null;
+  const author = showAuthors ? selected.author : null;
 
   // Changes always read from the older version to the newer one.
   const [before, after] =
@@ -78,6 +83,7 @@ async function History({
           selected={selected.version}
           view={query.view}
           now={now}
+          showAuthors={showAuthors}
         />
 
         <section
@@ -93,11 +99,15 @@ async function History({
                 Version {selected.version}
                 {isCurrent ? <Badge variant="secondary">Current</Badge> : null}
               </h2>
-              <p className="text-sm text-muted-foreground">
-                {versionSourceLabel(selected.source, selected.version)}{" "}
-                <time dateTime={selected.createdAt.toISOString()}>
-                  {formatDateTime(selected.createdAt)}
-                </time>
+              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                {author ? <PersonAvatar person={author} size="sm" /> : null}
+                <span className="min-w-0 break-words">
+                  {versionSourceLabel(selected.source, selected.version)}
+                  {author ? ` by ${personName(author.name)} ·` : null}{" "}
+                  <time dateTime={selected.createdAt.toISOString()}>
+                    {formatDateTime(selected.createdAt)}
+                  </time>
+                </span>
               </p>
               {selected.note ? (
                 <p className="text-sm break-words">{selected.note}</p>

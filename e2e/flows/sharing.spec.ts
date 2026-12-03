@@ -149,10 +149,25 @@ test("someone shares a prompt and a folder, and a teammate finds and edits them"
   await theirs.getByRole("button", { name: /Save changes/ }).click();
   await expect(theirs).toHaveURL(`/prompts/${promptId}`);
 
-  // The first person sees the edit.
+  // The first person sees the edit, and who made it (PRO-52).
   await page.goto(`/prompts/${promptId}`);
   await expect(promptText(page)).toContainText(
     "Draft a one-page roadmap for {{quarter}}.",
+  );
+  // "GT": her initials, as she has no GitHub picture here.
+  await expect(promptDetails(page)).toContainText(
+    "Last edited byGTGrace Teammate",
+  );
+
+  // History says who made each version.
+  await promptDetails(page).getByRole("link", { name: "View history" }).click();
+  const versions = page.getByRole("navigation", { name: "2 versions" });
+  await expect(versions.getByRole("link")).toHaveText([
+    /Version 2Current.*Edited by Grace Teammate · /,
+    /Version 1.*Created by Test User · /,
+  ]);
+  await expect(page.getByRole("region", { name: /^Version 2/ })).toContainText(
+    "Edited by Grace Teammate ·",
   );
 });
 
@@ -177,6 +192,7 @@ test("a workspace has its own prompts, trash, and categories, at phone width", a
     .fill("Write interview questions about {{topic}}.");
   await page.getByRole("button", { name: /Create prompt/ }).click();
   await expect(promptDetails(page)).toContainText("WorkspaceResearch");
+  await expect(promptDetails(page)).toContainText("Last edited byTUTest User");
 
   // The workspace lists it, with the same search as your own library.
   await page.goto(`/workspaces/${workspaceId}`);

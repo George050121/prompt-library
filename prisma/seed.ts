@@ -198,6 +198,7 @@ async function main() {
           body: version.body,
           source: version.source ?? "MANUAL",
           note: version.note,
+          authorId: ownerId,
           createdAt: daysAgo(version.daysAgo),
         },
       });

@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PersonAvatar, personName } from "@/components/person-avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRelativeTime, pluralize } from "@/lib/format";
 import {
@@ -10,19 +11,24 @@ import {
 import type { VersionSummary } from "@/lib/prompts/service";
 import { cn } from "@/lib/utils";
 
-/** A prompt's versions, newest first. Each opens that version. */
+/**
+ * A prompt's versions, newest first. Each opens that version. With
+ * `showAuthors`, for a workspace's prompt, each says who made it, if known.
+ */
 export function VersionList({
   promptId,
   versions,
   selected,
   view,
   now,
+  showAuthors = false,
 }: {
   promptId: string;
   versions: VersionSummary[];
   selected: number;
   view: HistoryView;
   now: Date;
+  showAuthors?: boolean;
 }) {
   const current = versions[0]?.version;
   return (
@@ -36,6 +42,7 @@ export function VersionList({
       <ol className="max-h-80 space-y-1 overflow-y-auto rounded-xl border p-1 lg:max-h-none">
         {versions.map((version) => {
           const active = version.version === selected;
+          const author = showAuthors ? version.author : null;
           return (
             <li key={version.id}>
               <Link
@@ -52,14 +59,18 @@ export function VersionList({
                     <Badge variant="secondary">Current</Badge>
                   ) : null}
                 </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {versionSourceLabel(version.source, version.version)} ·{" "}
-                  <time
-                    dateTime={version.createdAt.toISOString()}
-                    title={formatDateTime(version.createdAt)}
-                  >
-                    {formatRelativeTime(version.createdAt, now)}
-                  </time>
+                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {author ? <PersonAvatar person={author} size="xs" /> : null}
+                  <span className="min-w-0 break-words">
+                    {versionSourceLabel(version.source, version.version)}
+                    {author ? ` by ${personName(author.name)}` : null} ·{" "}
+                    <time
+                      dateTime={version.createdAt.toISOString()}
+                      title={formatDateTime(version.createdAt)}
+                    >
+                      {formatRelativeTime(version.createdAt, now)}
+                    </time>
+                  </span>
                 </span>
                 {version.note ? (
                   <span className="mt-1 line-clamp-2 block text-xs break-words">

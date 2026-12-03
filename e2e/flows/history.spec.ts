@@ -12,8 +12,13 @@ test("restore an older version", async ({ page }) => {
     .fill("Brainstorm 20 names for {{product}}, in three styles.");
   await page.getByRole("button", { name: /Save changes/ }).click();
   await expect(promptDetails(page)).toContainText("2 versions");
+  // In your own library, it doesn't say who edited it: it's always you.
+  await expect(promptDetails(page)).not.toContainText("Last edited by");
 
   await page.getByRole("link", { name: "View history" }).click();
+  await expect(
+    page.getByRole("navigation", { name: "2 versions" }),
+  ).not.toContainText(" by ");
   await page.getByRole("link", { name: /^Version 1/ }).click();
   await expect(
     page.getByRole("heading", { level: 2, name: "Version 1" }),

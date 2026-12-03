@@ -7,6 +7,8 @@ export type NewPrompt = {
   folder?: string;
   category?: string;
   tags?: string[];
+  /** The workspace to make it in, rather than the user's own library. */
+  workspaceId?: string;
 };
 
 /**
@@ -14,7 +16,11 @@ export type NewPrompt = {
  * leaves the browser on its page. Returns its ID.
  */
 export async function createPrompt(page: Page, prompt: NewPrompt) {
-  await page.goto("/prompts/new");
+  await page.goto(
+    prompt.workspaceId
+      ? `/prompts/new?workspace=${prompt.workspaceId}`
+      : "/prompts/new",
+  );
   await page.getByRole("textbox", { name: "Title" }).fill(prompt.title);
   await page.getByRole("textbox", { name: "Prompt" }).fill(prompt.body);
   if (prompt.folder) {

@@ -55,7 +55,14 @@ async function fillLibrary(page: Page) {
   await page.getByRole("button", { name: "Create invite link" }).click();
   await expect(page.getByText("1 invite link works right now.")).toBeVisible();
 
-  return { id, workspacePath };
+  // A workspace's prompt, whose page and history say who edited it.
+  const sharedId = await createPrompt(page, {
+    title: "Design review",
+    body: "Review this design for {{goal}}.",
+    workspaceId: workspacePath.split("/")[2],
+  });
+
+  return { id, sharedId, workspacePath };
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -63,7 +70,7 @@ for (const theme of ["light", "dark"] as const) {
     test(`signed-in pages, ${theme} theme, ${size.name}`, async ({ page }) => {
       test.slow();
       await useTheme(page, theme);
-      const { id, workspacePath } = await fillLibrary(page);
+      const { id, sharedId, workspacePath } = await fillLibrary(page);
       const folderHref = await page
         .getByRole("link", { name: "Work" })
         .first()
@@ -77,6 +84,8 @@ for (const theme of ["light", "dark"] as const) {
         `/prompts/${id}/edit`,
         `/prompts/${id}/history`,
         `/prompts/${id}/history?view=split`,
+        `/prompts/${sharedId}`,
+        `/prompts/${sharedId}/history`,
         "/prompts/new",
         folderHref ?? "/unfiled",
         "/tags",

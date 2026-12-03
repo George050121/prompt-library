@@ -344,8 +344,9 @@ function pastDate(value: string | undefined, now: Date): Date | undefined {
 
 /**
  * Replaces a prompt's text and the details the import gives. Saves a version
- * if the title or text change, as the editor does. A favorite in the file is
- * `userId`'s own. Returns whether anything changed.
+ * if the title or text change, as the editor does, with `userId`, the person
+ * importing, as its author. A favorite in the file is `userId`'s own. Returns
+ * whether anything changed.
  */
 async function replacePrompt(
   tx: Db,
@@ -394,6 +395,7 @@ async function replacePrompt(
       body: prompt.body,
       source: "MANUAL",
       note: IMPORT_NOTE,
+      authorId: userId,
     });
   }
   if (favoriteChanged) {
@@ -585,6 +587,7 @@ export async function importLibrary(
                 body: prompt.body,
                 source: "MANUAL",
                 note: IMPORT_NOTE,
+                authorId: userId,
                 createdAt: updatedAt,
               },
             },

@@ -130,6 +130,7 @@ erDiagram
   User ||--o{ Tag : owns
   User ||--o{ OptimizationRun : runs
   User ||--o{ PromptFavorite : stars
+  User |o--o{ PromptVersion : makes
   User ||--o{ WorkspaceMember : "is in"
   Workspace ||--o{ WorkspaceMember : has
   Workspace ||--o{ WorkspaceInvite : "invites with"
@@ -149,21 +150,21 @@ erDiagram
   PromptVersion |o--o| OptimizationRun : "created by accepting"
 ```
 
-| Model             | What it holds                                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `User`            | A signed-in person. `User`, `Session`, `Account` (GitHub link) and `Verification` follow Better Auth's core schema.                 |
-| `Prompt`          | The current title and body, plus description, folder, category, usage count, last used time and a soft-delete time.                 |
-| `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`.                 |
-| `Folder`          | A folder, optionally inside another folder.                                                                                         |
-| `Category`        | One per prompt, from its library's list. `color` is a palette token such as `blue`, not a hex value, so it works in light and dark. |
-| `Tag`             | Free-form labels. `PromptTag` links tags and prompts (many to many).                                                                |
-| `PromptFavorite`  | A prompt someone starred. Favorites are personal, so starring a shared prompt doesn't star it for teammates.                        |
-| `Workspace`       | A shared library for a team. `WorkspaceMember` gives each member a role (admin or member); `WorkspaceInvite` holds invite links.    |
-| `OptimizationRun` | One Claude optimization: input version, optimized text, summary, changes (JSON), model, token usage and status.                     |
+| Model             | What it holds                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `User`            | A signed-in person. `User`, `Session`, `Account` (GitHub link) and `Verification` follow Better Auth's core schema.                            |
+| `Prompt`          | The current title and body, plus description, folder, category, usage count, last used time and a soft-delete time.                            |
+| `PromptVersion`   | An immutable snapshot for each save, numbered 1, 2, 3… per prompt. `source` is `MANUAL`, `OPTIMIZED` or `RESTORED`; `authorId` is who made it. |
+| `Folder`          | A folder, optionally inside another folder.                                                                                                    |
+| `Category`        | One per prompt, from its library's list. `color` is a palette token such as `blue`, not a hex value, so it works in light and dark.            |
+| `Tag`             | Free-form labels. `PromptTag` links tags and prompts (many to many).                                                                           |
+| `PromptFavorite`  | A prompt someone starred. Favorites are personal, so starring a shared prompt doesn't star it for teammates.                                   |
+| `Workspace`       | A shared library for a team. `WorkspaceMember` gives each member a role (admin or member); `WorkspaceInvite` holds invite links.               |
+| `OptimizationRun` | One Claude optimization: input version, optimized text, summary, changes (JSON), model, token usage and status.                                |
 
 **Rules the database enforces**
 
-- **Libraries:** every `Prompt`, `Folder`, `Category` and `Tag` is in exactly one library: someone's own (`ownerId` is set) or a workspace's (`workspaceId` is set). A check constraint makes sure exactly one is set. A prompt, its folder, its category and its tags are always in the same library. Versions and tag links belong to a library through their prompt. `createdById` records who made a row and gives no access. `OptimizationRun.ownerId` is who ran it.
+- **Libraries:** every `Prompt`, `Folder`, `Category` and `Tag` is in exactly one library: someone's own (`ownerId` is set) or a workspace's (`workspaceId` is set). A check constraint makes sure exactly one is set. A prompt, its folder, its category and its tags are always in the same library. Versions and tag links belong to a library through their prompt. `createdById` records who made a row, and `PromptVersion.authorId` who made a version (null for versions from before it was recorded, or once that person deletes their account); neither gives access. `OptimizationRun.ownerId` is who ran it.
 - **Access:** a user can see their own library and those of the workspaces they're in, and nothing else. **Every query must be scoped with the helpers in [`src/lib/library/scope.ts`](src/lib/library/scope.ts)** (`visibleTo`, `libraryFor`). Membership is checked by each query, so someone removed from a workspace loses access at once.
 - **Unique names:** per library for categories and tags, and per parent folder for folders, top level included.
 - **Versions:** version numbers are unique per prompt.
