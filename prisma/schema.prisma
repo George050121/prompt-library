@@ -30,16 +30,19 @@ datasource db {
 // and any extra column must be optional or have a default.
 
 model User {
-  id            String   @id @default(cuid())
-  name          String?
-  email         String   @unique
-  emailVerified Boolean  @default(false)
-  image         String?
+  id                 String    @id @default(cuid())
+  name               String?
+  email              String    @unique
+  emailVerified      Boolean   @default(false)
+  image              String?
   // How the user last sorted a list of prompts, such as "most-used". Lists
   // opened without a sort in the URL use it. Null until they choose one.
-  librarySort   String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  librarySort        String?
+  // When they hid the Get started guide on All prompts (PRO-56). Null while
+  // it shows; the user menu's "Get started guide" sets it back to null.
+  getStartedHiddenAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   sessions          Session[]
   accounts          Account[]

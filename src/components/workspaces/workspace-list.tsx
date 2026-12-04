@@ -11,9 +11,8 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { startTransition, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useId, useRef, useState } from "react";
 
 import { dropData, useDragState } from "@/components/dnd/drag-state";
 import {
@@ -43,11 +42,10 @@ import { shorten } from "@/lib/format";
 import { libraryPath, trashPath, workspaceIdFrom } from "@/lib/library/paths";
 import type { LibraryChoice } from "@/lib/library/types";
 import { cn } from "@/lib/utils";
-import { createWorkspaceAction } from "@/lib/workspaces/actions";
 import { WORKSPACE_LIMITS } from "@/lib/workspaces/schemas";
 import type { WorkspaceSummary } from "@/lib/workspaces/service";
 
-import { actionMessage, OFFLINE } from "./messages";
+import { useCreateWorkspace } from "./use-create-workspace";
 
 /** A workspace in the sidebar, with its folders. */
 export type SidebarWorkspace = WorkspaceSummary & {
@@ -74,25 +72,15 @@ export function WorkspaceList({
   /** The folders that were open last time, from the cookie. */
   initialOpen: string[];
 }) {
-  const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const [creating, setCreating] = useState(false);
+  const createWorkspace = useCreateWorkspace();
 
-  async function create(name: string): Promise<string | null> {
-    try {
-      const result = await createWorkspaceAction({ name });
-      if (!result.ok) return actionMessage(result, "create the workspace");
-      toast.success(`Created “${shorten(result.data.name)}”`);
-      startTransition(() => {
-        setCreating(false);
-        setOpenMobile(false);
-        // Its Members page, where the invite link is.
-        router.push(`/workspaces/${result.data.id}/members`);
-      });
-      return null;
-    } catch {
-      return `Couldn't create the workspace. ${OFFLINE}`;
-    }
+  function create(name: string): Promise<string | null> {
+    return createWorkspace(name, () => {
+      setCreating(false);
+      setOpenMobile(false);
+    });
   }
 
   return (
