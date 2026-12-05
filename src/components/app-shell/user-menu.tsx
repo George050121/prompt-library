@@ -2,6 +2,7 @@
 
 import {
   Keyboard,
+  ListChecks,
   LogOut,
   type LucideIcon,
   Monitor,
@@ -10,7 +11,9 @@ import {
   Sun,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -30,6 +33,7 @@ import {
 import { useShortcuts } from "@/components/shortcuts/shortcuts-provider";
 import { useTheme } from "@/hooks/use-theme";
 import { authClient } from "@/lib/auth-client";
+import { showGetStartedAction } from "@/lib/get-started/actions";
 import type { CurrentUser } from "@/lib/session";
 import { isThemeChoice, type ThemeChoice } from "@/lib/theme";
 
@@ -52,8 +56,25 @@ function initials(user: CurrentUser) {
 
 export function UserMenu({ user }: { user: CurrentUser }) {
   const [signingOut, setSigningOut] = useState(false);
+  const [showingGuide, startShowingGuide] = useTransition();
+  const router = useRouter();
   const { openShortcuts } = useShortcuts();
   const { theme, setTheme } = useTheme();
+
+  // Brings back the Get started guide (PRO-56), if it was hidden, and goes
+  // to All prompts, where it is.
+  function showGuide() {
+    startShowingGuide(async () => {
+      try {
+        await showGetStartedAction();
+        router.push("/");
+      } catch {
+        toast.error(
+          "Couldn’t show the guide. Check your connection and try again.",
+        );
+      }
+    });
+  }
 
   async function signOut() {
     setSigningOut(true);
@@ -117,6 +138,10 @@ export function UserMenu({ user }: { user: CurrentUser }) {
           <Keyboard />
           Keyboard shortcuts
           <DropdownMenuShortcut>?</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={showGuide} disabled={showingGuide}>
+          <ListChecks />
+          Get started guide
         </DropdownMenuItem>
         <DropdownMenuItem onClick={signOut} disabled={signingOut}>
           <LogOut />
