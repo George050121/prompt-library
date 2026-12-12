@@ -449,3 +449,70 @@ model WorkspaceInvite {
 
   @@index([workspaceId])
 }
+
+// ---------------------------------------------------------------------------
+// Discover: public skills and prompts (PRO-57)
+// ---------------------------------------------------------------------------
+//
+// The sources are picked by hand in src/lib/catalog/sources.ts. A daily job
+// (src/lib/catalog/sync.ts) reads each one from GitHub and fills in these
+// tables; the app only reads them. Nothing here belongs to a user.
+
+// One source from the catalog file, such as a GitHub repo of skills, and how
+// its last sync went.
+model CatalogSource {
+  // The source's key in the catalog file, such as "mattpocock-skills".
+  key       String    @id
+  // "owner/name" on GitHub.
+  repo      String
+  stars     Int       @default(0)
+  // The repo's own license, as an SPDX id such as "MIT". Null if it has none
+  // GitHub recognizes.
+  license   String?
+  // When the branch the items were read from last changed.
+  pushedAt  DateTime?
+  // When a sync last read it without an error.
+  syncedAt  DateTime?
+  // Why the last sync failed, or null if it worked. Its items are left as they
+  // were when a sync fails.
+  lastError String?
+  // Set until its first sync works, and when it's no longer in the catalog
+  // file, which hides its items too. Discover shows only what has it null.
+  hiddenAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  items CatalogItem[]
+}
+
+// One skill or prompt from a source.
+model CatalogItem {
+  id          String    @id @default(cuid())
+  sourceKey   String
+  // Its folder in the repo, such as "skills/productivity/grill-me".
+  path        String
+  // From the skill's front matter, or the folder's name.
+  name        String
+  description String    @default("")
+  // The whole SKILL.md, front matter included, exactly as published. Null
+  // when its license doesn't let us copy it: Discover then links to it.
+  content     String?
+  // The license that applies to it, as an SPDX id: the one its license
+  // files grant, as reviewed in src/lib/catalog/sources.ts. Null when they
+  // haven't all been reviewed, don't agree, or grant none, or when its
+  // SKILL.md states terms of its own.
+  license     String?
+  // On GitHub: the folder, and the nearest license file, if any.
+  url         String
+  licenseUrl  String?
+  tags        String[]
+  // Set when the source no longer has it, or the source left the catalog.
+  // Hidden items come back if they reappear.
+  hiddenAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  source CatalogSource @relation(fields: [sourceKey], references: [key], onDelete: Cascade)
+
+  @@unique([sourceKey, path])
+}
