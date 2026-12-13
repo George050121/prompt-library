@@ -21,6 +21,7 @@
     "db:reset": "prisma migrate reset",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
+    "catalog:sync": "tsx --conditions=react-server scripts/sync-catalog.ts",
     "postdb:migrate": "prisma generate",
     "test": "vitest run",
     "test:watch": "vitest",

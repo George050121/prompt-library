@@ -119,12 +119,23 @@ openssl rand -base64 32 | pbcopy
 | `GITHUB_CLIENT_ID`       | Config | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
 | `GITHUB_CLIENT_SECRET`   | Secret | From the production OAuth app                                                                           | From the preview OAuth app, or leave it out                                   |
 | `ANTHROPIC_API_KEY`      | Secret | A key from the Claude Console workspace for this app ([AI usage limits](production.md#ai-usage-limits)) | Leave it out to keep the AI features off in previews, or add a key of its own |
-| `CRON_SECRET`            | Secret | A new random value. Vercel Cron uses it to empty the trash                                              | Leave it out: cron jobs only run in production                                |
+| `CRON_SECRET`            | Secret | A new random value. Vercel Cron uses it to empty the trash and sync Discover                            | Leave it out: cron jobs only run in production                                |
+| `GITHUB_TOKEN`           | Secret | A [GitHub token](#a-token-for-discover) for Discover's daily sync. Without one it can fail              | Leave it out                                                                  |
 | `ANTHROPIC_MODEL`        | Config | Optional. Defaults to `claude-opus-5-5`                                                                 | Optional                                                                      |
 | `AI_DAILY_LIMIT`         | Config | Optional. AI requests per person per day. Defaults to 50                                                | Optional                                                                      |
 | `NEXT_PUBLIC_SENTRY_DSN` | Config | Optional. Turns on [error monitoring](production.md#error-monitoring)                                   | Optional                                                                      |
 
 Use new values here, not the ones in your `.env.local`. If the local GitHub client secret was ever shared, regenerate it too.
+
+### A token for Discover
+
+Discover's catalog is synced from GitHub once a day. Without a token, GitHub allows 60 requests an hour per IP address, and on Vercel that address is shared with other sites, so the limit is often used up already. A token gives the sync its own limit of 5,000. It only needs to read public repositories:
+
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, and choose **Generate new token**.
+2. Under **Repository access**, choose **Public repositories**. Leave every permission off.
+3. Pick an expiry, generate it, and paste it into Vercel as `GITHUB_TOKEN`.
+
+When the token expires or is revoked, the sync carries on without it and reports a warning: to Sentry if [monitoring](production.md#error-monitoring) is on, and in Vercel's logs. The same goes for a license file in a source that hasn't been reviewed yet, such as a new one or one that changed: its skills stay links until it's approved in `src/lib/catalog/sources.ts`, which says how. A source that fails to sync keeps what it had, and records why in the `CatalogSource` table's `lastError`. To run the sync now, open **Settings → Cron Jobs** in Vercel and choose **Run** next to `/api/cron/sync-catalog`.
 
 Vercel applies variables only to new deployments, so redeploy after changing any.
 
