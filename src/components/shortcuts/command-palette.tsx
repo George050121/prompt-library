@@ -2,6 +2,7 @@
 
 import { cn } from "cn";
 import {
+  Compass,
   Download,
   FileText,
   Folder,
@@ -51,6 +52,7 @@ type Item =
 const commandIcons: Record<string, LucideIcon> = {
   new: Plus,
   all: Library,
+  discover: Compass,
   favorites: Star,
   unfiled: Inbox,
   tags: Tag,

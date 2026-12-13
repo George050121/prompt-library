@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Library, Star, Trash2 } from "lucide-react";
+import { BookOpen, Compass, Library, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
@@ -30,6 +30,32 @@ const libraryLinks = [
 function useCloseMobileSidebar() {
   const { setOpenMobile } = useSidebar();
   return () => setOpenMobile(false);
+}
+
+/** Discover, and its entries' pages under /discover/. */
+const DISCOVER = "/discover";
+
+function DiscoverLink({ pathname }: { pathname: string | null }) {
+  const closeMobileSidebar = useCloseMobileSidebar();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        render={<Link href={DISCOVER} />}
+        isActive={
+          pathname === DISCOVER || !!pathname?.startsWith(`${DISCOVER}/`)
+        }
+        tooltip="Discover"
+        onClick={closeMobileSidebar}
+      >
+        <Compass />
+        <span>Discover</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+function ActiveDiscoverLink() {
+  return <DiscoverLink pathname={usePathname()} />;
 }
 
 function LibraryLinks({ pathname }: { pathname: string | null }) {
@@ -97,6 +123,17 @@ export function AppSidebar({
         </SidebarHeader>
 
         <SidebarContent>
+          {/* Popular skills and prompts to take, outside the user's library. */}
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <Suspense fallback={<DiscoverLink pathname={null} />}>
+                  <ActiveDiscoverLink />
+                </Suspense>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
           <SidebarGroup>
             <SidebarGroupLabel>Library</SidebarGroupLabel>
             <SidebarGroupContent>

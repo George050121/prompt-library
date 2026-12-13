@@ -1,10 +1,11 @@
 // Runs once before the end-to-end tests: makes sure the tests' database exists
-// with the latest migrations, and removes the users earlier runs left behind
-// (and with them, everything they made).
+// with the latest migrations, removes the users earlier runs left behind
+// (and with them, everything they made), and writes Discover's catalog.
 import { execFileSync } from "node:child_process";
 
 import { Client } from "pg";
 
+import { seedCatalog } from "./catalog";
 import { E2E_EMAIL_DOMAIN, e2eDatabaseUrl } from "./settings";
 
 export default async function globalSetup() {
@@ -40,6 +41,7 @@ export default async function globalSetup() {
     await db.query(`DELETE FROM "User" WHERE email LIKE $1`, [
       `%@${E2E_EMAIL_DOMAIN}`,
     ]);
+    await seedCatalog(db);
   } finally {
     await db.end();
   }

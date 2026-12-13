@@ -1,0 +1,148 @@
+// The catalog behind Discover (PRO-58), as the tests know it. The daily sync
+// reads it from GitHub; the tests can't, so global-setup.ts writes this one
+// in their database instead, replacing whatever was there. It's the same for
+// every test, and no test changes it.
+import type { Client } from "pg";
+
+/** The catalog's items the tests open by ID. */
+export const CATALOG = {
+  /** Matt Pocock's grill-me, MIT: its text is shown and can be copied. */
+  grillMe: "e2e-grill-me",
+  /** Matt Pocock's pr: credits another author, so it's only a link. */
+  pr: "e2e-pr",
+  /** Anthropic's docx, Apache-2.0. */
+  docx: "e2e-docx",
+  /** Gone from its source. */
+  hidden: "e2e-hidden",
+  /** From a source that left the catalog. */
+  hiddenSource: "e2e-hidden-source",
+} as const;
+
+export const GRILL_ME_SKILL = [
+  "---",
+  "name: grill-me",
+  "description: Interview the user relentlessly about a plan or design.",
+  "---",
+  "",
+  "Interview me relentlessly about every part of this plan.",
+  "",
+  "Ask one question at a time, and wait for my answer.",
+  "",
+].join("\n");
+
+const MATT = "https://github.com/mattpocock/skills";
+const ANTHROPIC = "https://github.com/anthropics/skills";
+
+export async function seedCatalog(db: Client) {
+  await db.query(`DELETE FROM "CatalogSource"`);
+  // In UTC, as Prisma stores times: the columns have no time zone, so a Date
+  // would be written in this computer's.
+  const now = new Date().toISOString();
+  for (const [key, repo, stars, hiddenAt] of [
+    ["mattpocock-skills", "mattpocock/skills", 12_000, null],
+    ["anthropic-skills", "anthropics/skills", 30_000, null],
+    ["e2e-gone-skills", "gone/skills", 99_000, now],
+  ] as const) {
+    await db.query(
+      `INSERT INTO "CatalogSource" (key, repo, stars, "syncedAt", "hiddenAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $4)`,
+      [key, repo, stars, now, hiddenAt],
+    );
+  }
+
+  const items = [
+    {
+      id: CATALOG.grillMe,
+      sourceKey: "mattpocock-skills",
+      path: "skills/productivity/grill-me",
+      name: "grill-me",
+      description: "Interview the user relentlessly about a plan or design.",
+      content: GRILL_ME_SKILL,
+      license: "MIT",
+      url: `${MATT}/tree/main/skills/productivity/grill-me`,
+      licenseUrl: `${MATT}/blob/main/LICENSE`,
+      tags: ["coding", "planning"],
+    },
+    {
+      id: "e2e-tdd",
+      sourceKey: "mattpocock-skills",
+      path: "skills/engineering/tdd",
+      name: "tdd",
+      description: "Test-driven development with a red-green-refactor loop.",
+      content: "---\nname: tdd\n---\n\nWrite a failing test first.\n",
+      license: "MIT",
+      url: `${MATT}/tree/main/skills/engineering/tdd`,
+      licenseUrl: `${MATT}/blob/main/LICENSE`,
+      tags: ["coding", "testing"],
+    },
+    {
+      id: CATALOG.pr,
+      sourceKey: "mattpocock-skills",
+      path: "skills/engineering/pr",
+      name: "pr",
+      description: "Open a pull request with a clear description.",
+      content: null,
+      license: null,
+      url: `${MATT}/tree/main/skills/engineering/pr`,
+      licenseUrl: `${MATT}/blob/main/LICENSE`,
+      tags: ["coding", "review"],
+    },
+    {
+      id: CATALOG.docx,
+      sourceKey: "anthropic-skills",
+      path: "skills/docx",
+      name: "docx",
+      description: "Create, edit and review Word documents.",
+      content: "---\nname: docx\n---\n\nUse python-docx to edit the file.\n",
+      license: "Apache-2.0",
+      url: `${ANTHROPIC}/tree/main/skills/docx`,
+      licenseUrl: `${ANTHROPIC}/blob/main/skills/docx/LICENSE.txt`,
+      tags: ["documents"],
+    },
+    {
+      id: CATALOG.hidden,
+      sourceKey: "anthropic-skills",
+      path: "skills/retired",
+      name: "retired-skill",
+      description: "A plan nobody needs any more.",
+      content: null,
+      license: null,
+      url: `${ANTHROPIC}/tree/main/skills/retired`,
+      licenseUrl: null,
+      tags: ["planning"],
+      hiddenAt: now,
+    },
+    {
+      id: CATALOG.hiddenSource,
+      sourceKey: "e2e-gone-skills",
+      path: "skills/gone",
+      name: "gone-skill",
+      description: "A plan from a source that left.",
+      content: null,
+      license: null,
+      url: "https://github.com/gone/skills/tree/main/skills/gone",
+      licenseUrl: null,
+      tags: ["planning"],
+    },
+  ];
+  for (const item of items) {
+    await db.query(
+      `INSERT INTO "CatalogItem" (id, "sourceKey", path, name, description, content, license, url, "licenseUrl", tags, "hiddenAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        item.id,
+        item.sourceKey,
+        item.path,
+        item.name,
+        item.description,
+        item.content,
+        item.license,
+        item.url,
+        item.licenseUrl,
+        item.tags,
+        "hiddenAt" in item ? item.hiddenAt : null,
+        now,
+      ],
+    );
+  }
+}
