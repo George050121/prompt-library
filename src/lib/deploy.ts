@@ -15,6 +15,8 @@ export type MigrationPlan =
       databaseUrl: string;
       /** Where that is, such as "ep-cool-name-123.us-east-2.aws.neon.tech/neondb". No password. */
       target: string;
+      /** Whether migrations require TLS and check the database's certificate. */
+      checksCertificate: boolean;
     }
   | { ok: false; message: string };
 
@@ -84,7 +86,52 @@ export function migrationPlan(env: Env): MigrationPlan {
         "postgresql:// URL. Copy it again from the database host.",
     };
   }
-  return { ok: true, environment, databaseUrl, target };
+  return {
+    ok: true,
+    environment,
+    target,
+    ...withCertificateCheck(databaseUrl),
+  };
+}
+
+/**
+ * The connection string with `sslaccept=strict` added when it asks for TLS
+ * and doesn't say how to check the certificate.
+ *
+ * Migrations don't use `pg`, as the app does. They run in Prisma's schema
+ * engine, which reads `sslmode=require` as "encrypt, but accept any
+ * certificate" unless `sslaccept=strict` says to check it and its host name.
+ * The engine doesn't know `sslmode=verify-full`: it reads it as `prefer`,
+ * which allows a connection without TLS, so that isn't an option here.
+ *
+ * Only the new parameter is added. Every other byte stays as it was,
+ * including `channel_binding=require` and the password.
+ */
+function withCertificateCheck(databaseUrl: string): {
+  databaseUrl: string;
+  checksCertificate: boolean;
+} {
+  const params = new URL(databaseUrl).searchParams;
+  // When a parameter repeats, the engine uses its last value.
+  const last = (name: string) => params.getAll(name).at(-1);
+  if (last("sslmode") !== "require") {
+    return { databaseUrl, checksCertificate: false };
+  }
+  const sslaccept = last("sslaccept");
+  if (sslaccept !== undefined) {
+    return { databaseUrl, checksCertificate: sslaccept === "strict" };
+  }
+
+  // Add it at the end of the query, which ends where a fragment starts.
+  const queryEnd = databaseUrl.includes("#")
+    ? databaseUrl.indexOf("#")
+    : databaseUrl.length;
+  const head = databaseUrl.slice(0, queryEnd);
+  const separator = head.endsWith("&") ? "" : "&";
+  return {
+    databaseUrl: `${head}${separator}sslaccept=strict${databaseUrl.slice(queryEnd)}`,
+    checksCertificate: true,
+  };
 }
 
 /** "host/database" from a connection string, leaving out the password. */
