@@ -28,7 +28,8 @@ if (!plan.ok) {
 }
 
 console.log(
-  `Applying migrations to the ${plan.environment} database at ${plan.target}`,
+  `Applying migrations to the ${plan.environment} database at ${plan.target}` +
+    (plan.checksCertificate ? ", checking its TLS certificate" : ""),
 );
 run("prisma", ["migrate", "deploy"], {
   ...process.env,

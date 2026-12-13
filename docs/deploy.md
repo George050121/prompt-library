@@ -68,6 +68,8 @@ To change these settings later, open **Integrations** in the Neon project and ch
 
 The app connects with `DATABASE_URL`, Neon's pooled address. Migrations use `DATABASE_URL_UNPOOLED`, the direct one, since they need a connection that stays open. With another database host, set `DATABASE_URL_UNPOOLED` to its direct address if `DATABASE_URL` is a pooled one.
 
+Migrations run in Prisma's migration engine, not in the `pg` driver the app uses. That engine reads `sslmode=require` as "encrypt, but accept any certificate". So when the migration address says `sslmode=require` and doesn't set `sslaccept`, the build adds `sslaccept=strict`, and the engine checks the database's certificate and host name. The build log then says "checking its TLS certificate". Don't use `sslmode=verify-full` in these addresses: the migration engine doesn't know it, and falls back to `prefer`, which allows a connection without TLS.
+
 Each preview's branch starts as a copy of the production data at that moment, so everyone who can open previews can read the prompts in it. Standard Protection limits that to your Vercel team.
 
 ## 3. Make the GitHub OAuth apps

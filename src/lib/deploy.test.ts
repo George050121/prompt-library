@@ -18,8 +18,9 @@ describe("migrationPlan", () => {
     ).toEqual({
       ok: true,
       environment: "production",
-      databaseUrl: DIRECT,
+      databaseUrl: `${DIRECT}&sslaccept=strict`,
       target: "ep-cool-name-123.us-east-2.aws.neon.tech/neondb",
+      checksCertificate: true,
     });
   });
 
@@ -29,7 +30,10 @@ describe("migrationPlan", () => {
       DATABASE_URL: POOLED,
       DATABASE_URL_UNPOOLED: " ",
     });
-    expect(plan).toMatchObject({ ok: true, databaseUrl: POOLED });
+    expect(plan).toMatchObject({
+      ok: true,
+      databaseUrl: `${POOLED}&sslaccept=strict`,
+    });
   });
 
   it("migrates a preview only once it has a database of its own", () => {
@@ -49,7 +53,11 @@ describe("migrationPlan", () => {
     );
     expect(
       migrationPlan({ ...preview, PREVIEW_DATABASE: "separate" }),
-    ).toMatchObject({ ok: true, environment: "preview", databaseUrl: DIRECT });
+    ).toMatchObject({
+      ok: true,
+      environment: "preview",
+      databaseUrl: `${DIRECT}&sslaccept=strict`,
+    });
   });
 
   it("stops without a database", () => {
@@ -82,6 +90,71 @@ describe("migrationPlan", () => {
       expect(plan.ok).toBe(false);
       expect(!plan.ok && plan.message).not.toContain("pw-secret-123");
     }
+  });
+
+  describe("checks the database's TLS certificate", () => {
+    const migrate = (DATABASE_URL: string) =>
+      migrationPlan({ VERCEL_ENV: "production", DATABASE_URL });
+
+    it("adds sslaccept=strict to Neon's address, keeping every other byte", () => {
+      const neon =
+        "postgresql://neondb_owner:p%40ss%2Fw0rd@ep-cool-name-123.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require";
+      expect(migrate(neon)).toMatchObject({
+        ok: true,
+        databaseUrl: `${neon}&sslaccept=strict`,
+        checksCertificate: true,
+      });
+    });
+
+    it("leaves an address without required TLS alone", () => {
+      for (const DATABASE_URL of [
+        "postgresql://postgres:postgres@localhost:5432/prompt_library",
+        "postgresql://postgres:postgres@localhost:5432/prompt_library?sslmode=disable",
+        "postgresql://postgres:postgres@localhost:5432/prompt_library?sslmode=prefer",
+        "postgres://app:pw@db.example.com/app?connection_limit=5",
+      ]) {
+        expect(migrate(DATABASE_URL)).toMatchObject({
+          ok: true,
+          databaseUrl: DATABASE_URL,
+          checksCertificate: false,
+        });
+      }
+    });
+
+    it("keeps an sslaccept the address already sets", () => {
+      const strict = `${DIRECT}&sslaccept=strict`;
+      expect(migrate(strict)).toMatchObject({
+        databaseUrl: strict,
+        checksCertificate: true,
+      });
+      const anyCertificate = `${DIRECT}&sslaccept=accept_invalid_certs`;
+      expect(migrate(anyCertificate)).toMatchObject({
+        databaseUrl: anyCertificate,
+        checksCertificate: false,
+      });
+    });
+
+    it("reads a repeated sslmode as the engine does, by its last value", () => {
+      const host = "postgresql://app:pw@db.example.com/app";
+      expect(migrate(`${host}?sslmode=disable&sslmode=require`)).toMatchObject({
+        databaseUrl: `${host}?sslmode=disable&sslmode=require&sslaccept=strict`,
+        checksCertificate: true,
+      });
+      expect(migrate(`${host}?sslmode=require&sslmode=disable`)).toMatchObject({
+        databaseUrl: `${host}?sslmode=require&sslmode=disable`,
+        checksCertificate: false,
+      });
+    });
+
+    it("adds it to the query, before any fragment", () => {
+      const host = "postgresql://app:pw@db.example.com/app";
+      expect(migrate(`${host}?sslmode=require&`)).toMatchObject({
+        databaseUrl: `${host}?sslmode=require&sslaccept=strict`,
+      });
+      expect(migrate(`${host}?sslmode=require#note`)).toMatchObject({
+        databaseUrl: `${host}?sslmode=require&sslaccept=strict#note`,
+      });
+    });
   });
 
   it("names where it migrates without the password", () => {
