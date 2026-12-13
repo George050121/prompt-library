@@ -3,6 +3,7 @@ import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "@/generated/prisma/client";
+import { withVerifyFull } from "@/lib/database-url";
 
 function createPrismaClient() {
   const connectionString = process.env.DATABASE_URL;
@@ -11,7 +12,11 @@ function createPrismaClient() {
       "DATABASE_URL is not set. Copy .env.example to .env.local and start the database with `npm run db:start`.",
     );
   }
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  return new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: withVerifyFull(connectionString),
+    }),
+  });
 }
 
 // In development, Next.js re-evaluates modules on every hot reload. Keep one client
