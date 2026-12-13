@@ -25,6 +25,12 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   },
   { id: "all", label: "All prompts", keywords: ["library", "home"], href: "/" },
   {
+    id: "discover",
+    label: "Discover",
+    keywords: ["browse", "popular", "skills", "github", "catalog"],
+    href: "/discover",
+  },
+  {
     id: "favorites",
     label: "Favorites",
     keywords: ["starred", "stars"],

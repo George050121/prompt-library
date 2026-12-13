@@ -80,7 +80,9 @@ async function PromptDetails({
               />
             </div>
             {prompt.description ? (
-              <p className="text-muted-foreground">{prompt.description}</p>
+              <p className="break-words whitespace-pre-line text-muted-foreground">
+                {prompt.description}
+              </p>
             ) : null}
             {prompt.category || prompt.tags.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2">

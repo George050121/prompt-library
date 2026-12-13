@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expectNoViolations, SIZES, useTheme } from "../support/axe";
+import { CATALOG } from "../support/catalog";
 import { expect, test } from "../support/fixtures";
 import { createPrompt } from "../support/library";
 
@@ -99,6 +100,14 @@ for (const theme of ["light", "dark"] as const) {
         workspacePath.replace(/\/members$/, "/categories"),
         // An invite link that doesn't work.
         `/join/${"x".repeat(43)}`,
+        // Discover: filtered, with nothing found, an entry with its text,
+        // one that's only a link, and one that's gone.
+        "/discover",
+        "/discover?tag=coding&source=mattpocock-skills",
+        "/discover?q=nothing+like+this",
+        `/discover/${CATALOG.grillMe}`,
+        `/discover/${CATALOG.pr}`,
+        `/discover/${CATALOG.hidden}`,
       ];
       for (const path of pages) {
         await page.goto(path);

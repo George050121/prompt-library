@@ -26,14 +26,38 @@ const NEXT_STEPS: Partial<Record<ExportType, string>> = {
 export function ExportLink({
   type,
   folderId,
-  onClick,
   ...props
 }: { type: ExportType; folderId?: string } & Omit<
   ComponentProps<"a">,
   "href"
 >) {
-  const href = exportHref(type, folderId);
+  return (
+    <DownloadLink
+      href={exportHref(type, folderId)}
+      fallbackName={FALLBACK_NAMES[type]}
+      nextStep={NEXT_STEPS[type]}
+      {...props}
+    />
+  );
+}
 
+/**
+ * A link that downloads the file at `href` the way ExportLink does. The
+ * route answers a problem with a short plain-text message, which is shown.
+ */
+export function DownloadLink({
+  href,
+  fallbackName,
+  nextStep,
+  onClick,
+  ...props
+}: {
+  href: string;
+  /** The file's name if the route doesn't give one. */
+  fallbackName: string;
+  /** What to do with the file once it's saved, shown with the message. */
+  nextStep?: string;
+} & ComponentProps<"a">) {
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event);
     if (
@@ -48,15 +72,14 @@ export function ExportLink({
     }
     event.preventDefault();
     const id = toast.loading("Preparing your export…");
-    void downloadExport(href, FALLBACK_NAMES[type]).then((result) => {
+    void downloadExport(href, fallbackName).then((result) => {
       if (!result.ok) {
         toast.error(result.message, { id });
         return;
       }
-      const description = NEXT_STEPS[type];
       toast.success(`Downloaded ${result.fileName}`, {
         id,
-        ...(description && { description, duration: 10_000 }),
+        ...(nextStep && { description: nextStep, duration: 10_000 }),
       });
     });
   }

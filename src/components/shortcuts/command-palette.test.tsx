@@ -98,7 +98,7 @@ describe("CommandPalette", () => {
       "Plan my week",
     );
     const actions = screen.getByRole("group", { name: "Actions" });
-    expect(within(actions).getAllByRole("option")).toHaveLength(11);
+    expect(within(actions).getAllByRole("option")).toHaveLength(12);
     expect(selected()).toContain("Plan my week");
   });
 

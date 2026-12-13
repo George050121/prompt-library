@@ -21,7 +21,7 @@ const STEP_TEXT: Record<
   add: {
     title: "Add some prompts",
     description:
-      "Start with the ready-made starter prompts, or write or import your own.",
+      "Start with the ready-made starter prompts, take popular ones from Discover, or write or import your own.",
   },
   use: {
     title: "Fill in and copy a prompt",
@@ -71,13 +71,20 @@ export function GetStartedCard({
 
   function action(step: GetStartedStep) {
     const placement = "shrink-0 self-start";
-    if (step === "share") return <NewWorkspaceButton className={placement} />;
-    if (!tryPrompt) return null;
-    const title = shorten(tryPrompt.title, 32);
     const className = cn(
       buttonVariants({ variant: "outline", size: "sm" }),
       placement,
     );
+    if (step === "share") return <NewWorkspaceButton className={placement} />;
+    if (step === "add") {
+      return (
+        <Link href="/discover" className={className}>
+          Browse Discover
+        </Link>
+      );
+    }
+    if (!tryPrompt) return null;
+    const title = shorten(tryPrompt.title, 32);
     if (step === "use" || step === "improve") {
       return (
         <Link href={`/prompts/${tryPrompt.id}`} className={className}>

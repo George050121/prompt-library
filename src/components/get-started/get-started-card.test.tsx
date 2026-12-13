@@ -78,9 +78,13 @@ describe("GetStartedCard", () => {
       "Edit and keep every version",
       "Share with your team",
     ]);
-    // With no prompts yet, there's nothing to open, but a workspace can
-    // be made.
-    expect(within(guide()).queryAllByRole("link")).toEqual([]);
+    // With no prompts yet, there's nothing to open, but Discover has some
+    // to take, and a workspace can be made.
+    expect(
+      within(guide())
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["Browse Discover", "/discover"]]);
     expect(
       within(guide()).getByRole("button", { name: "Create a workspace" }),
     ).toBeVisible();

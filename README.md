@@ -23,6 +23,8 @@ Sign in with your GitHub account. Everything you save is private to you.
 
 **Start with ready-made prompts.** A new library offers **Add starter prompts**: 24 prompts for writing, work, coding, learning, planning and job hunting, in a **Starter prompts** folder. Each has `{{variables}}` to fill in, so you can try every feature right away. **Import** offers them too, and skips any you already have. Their topics follow what people use AI for most, from OpenAI's [How People Use ChatGPT](https://www.nber.org/papers/w34255) study and Anthropic's [Economic Index](https://www.anthropic.com/research/economic-index-march-2026-report).
 
+**Discover popular skills.** **Discover** in the sidebar lists popular public skills and prompts from GitHub repos picked by hand, such as Matt Pocock's and Anthropic's, with who made each one, its repo's stars and its license. Filter by workflow, such as planning or testing, or by source, and search titles and descriptions. An entry's page shows its full text when its license allows that, and otherwise links to it on GitHub. **Add to my library** makes it your own prompt, whose description says who made it and where it came from. **Export as Claude Code skill** downloads it exactly as published, in a zip to unzip at the top of a repository. The list is read from GitHub every day.
+
 **Save a prompt.** Press **New prompt** (or <kbd>N</kbd>), give it a title, and paste the prompt. Write `{{name}}` for any part that changes each time you use it, such as `{{topic}}` or `{{audience}}`. You can also add a description, a folder, a category and tags now or later.
 
 **Use it.** On a prompt's page, **Copy** (or <kbd>C</kbd>) copies it. If it has `{{variables}}`, you fill them in first and see the finished prompt before it's copied.
