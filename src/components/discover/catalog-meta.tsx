@@ -1,4 +1,4 @@
-import { Star } from "lucide-react";
+import { Star, TrendingUp } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +6,7 @@ import {
   type DiscoverParams,
   discoverHref,
 } from "@/lib/catalog/discover-params";
+import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const compact = new Intl.NumberFormat("en-US", {
@@ -33,6 +34,25 @@ export function Stars({
     >
       <Star className="size-3.5" aria-hidden />
       {formatStars(count)}
+    </span>
+  );
+}
+
+/**
+ * How many people added an item to their library in the last 7 days, which
+ * Trending counts: "3 adds this week".
+ */
+export function AddsThisWeek({
+  count,
+  className,
+}: {
+  count: number;
+  className?: string;
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <TrendingUp className="size-3.5" aria-hidden />
+      {pluralize(count, "add")} this week
     </span>
   );
 }

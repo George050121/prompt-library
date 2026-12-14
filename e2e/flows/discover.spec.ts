@@ -2,15 +2,25 @@ import { readFile } from "node:fs/promises";
 
 import type { Page } from "@playwright/test";
 
-import { CATALOG, GRILL_ME_SKILL } from "../support/catalog";
+import { CATALOG, DOCX_ADDS, GRILL_ME_SKILL } from "../support/catalog";
 import { expect, test } from "../support/fixtures";
 import { promptDetails, promptText, toast } from "../support/library";
 
-// Discover (PRO-58): browsing the catalog of public skills, and taking one.
-// The catalog is the one e2e/support/catalog.ts writes before the tests.
+// Discover (PRO-58): browsing the catalog of public skills, and taking one,
+// trending first (PRO-59). The catalog is the one e2e/support/catalog.ts
+// writes before the tests, with docx added by a few people this week.
 
 const cards = (page: Page) =>
   page.getByRole("list", { name: "Skills" }).getByRole("heading");
+
+const trending = (page: Page) =>
+  page.getByRole("list", { name: "Trending this week" }).getByRole("listitem");
+
+/** An item's entry in Trending this week. */
+const trendingEntry = (page: Page, name: string) =>
+  trending(page).filter({
+    has: page.getByRole("link", { name, exact: true }),
+  });
 
 test("browse, filter, search and open Discover", async ({ page }) => {
   // Discover is in the sidebar.
@@ -24,10 +34,28 @@ test("browse, filter, search and open Discover", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Discover" }),
   ).toBeVisible();
 
-  // Most stars first. Hidden items, and items of hidden sources, aren't there.
+  // Trending this week: docx, which people added, first, with its adds and
+  // stars. Other tests may add grill-me too.
+  await expect(trending(page).first()).toHaveText(
+    new RegExp(`docx.*anthropics/skills.*${DOCX_ADDS} adds this week.*30K`),
+  );
+  await expect(
+    trending(page).first().getByRole("link", { name: "docx" }),
+  ).toHaveAttribute("href", `/discover/${CATALOG.docx}`);
+  await expect(trendingEntry(page, "tdd")).toHaveCount(0);
+
+  // Then everything, trending first: adds this week, and stars. Hidden items,
+  // and items of hidden sources, aren't there.
   await expect(cards(page)).toHaveText(["docx", "grill-me", "pr", "tdd"]);
-  await expect(page.getByText("4 skills, most stars first")).toBeVisible();
+  await expect(page.getByText("4 skills, trending first")).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Skills" })
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("heading", { name: "docx" }) }),
+  ).toContainText(`${DOCX_ADDS} adds this week`);
   const grillMe = page
+    .getByRole("list", { name: "Skills" })
     .getByRole("listitem")
     .filter({ has: page.getByRole("heading", { name: "grill-me" }) });
   await expect(grillMe).toContainText(
@@ -41,12 +69,29 @@ test("browse, filter, search and open Discover", async ({ page }) => {
     grillMe.getByRole("list", { name: "Workflow tags" }).getByRole("link"),
   ).toHaveText(["coding", "planning"]);
 
-  // By workflow, then by source too.
+  // Sorted by most stars, or newest to the catalog, instead.
+  const sort = page.getByRole("combobox", { name: "Sort" });
+  await sort.selectOption("Most stars");
+  await expect(page).toHaveURL("/discover?sort=stars");
+  await expect(page.getByText("4 skills, most stars first")).toBeVisible();
+  await expect(cards(page)).toHaveText(["docx", "grill-me", "pr", "tdd"]);
+  await sort.selectOption("Newest");
+  await expect(page).toHaveURL("/discover?sort=newest");
+  await expect(page.getByText("4 skills, newest first")).toBeVisible();
+  await expect(cards(page)).toHaveText(["docx", "pr", "tdd", "grill-me"]);
+  await sort.selectOption("Trending");
+  await expect(page).toHaveURL("/discover");
+
+  // By workflow, then by source too. Trending this week is for the whole
+  // catalog, so it goes.
   const workflow = page.getByRole("combobox", { name: "Workflow" });
   const source = page.getByRole("combobox", { name: "Source" });
   await workflow.selectOption("coding");
   await expect(page).toHaveURL("/discover?tag=coding");
   await expect(cards(page)).toHaveText(["grill-me", "pr", "tdd"]);
+  await expect(
+    page.getByRole("heading", { name: "Trending this week" }),
+  ).toHaveCount(0);
   await source.selectOption({ label: "anthropics/skills" });
   await expect(page).toHaveURL("/discover?tag=coding&source=anthropic-skills");
   await expect(
@@ -80,7 +125,11 @@ test("browse, filter, search and open Discover", async ({ page }) => {
   // An entry whose license allows it shows its full text, with its author,
   // source and license.
   await page.goto("/discover");
-  await page.getByRole("link", { name: "grill-me" }).click();
+  // In the list: another test may have made it trend too.
+  await page
+    .getByRole("list", { name: "Skills" })
+    .getByRole("link", { name: "grill-me" })
+    .click();
   await expect(page).toHaveURL(`/discover/${CATALOG.grillMe}`);
   await expect(
     page.getByRole("heading", { level: 1, name: "grill-me" }),
@@ -177,6 +226,34 @@ test("add a skill to my library, keeping its author and source", async ({
   ).toHaveText([
     /^Version 1Current.*Created · .*Copied from mattpocock\/skills on Discover$/,
   ]);
+});
+
+test("adding a skill counts toward Trending, once per person", async ({
+  page,
+}) => {
+  await page.goto(`/discover/${CATALOG.grillMe}`);
+  await page.getByRole("button", { name: "Add to my library" }).click();
+  await expect(toast(page, "Added “grill-me” to your library")).toBeVisible();
+
+  // Other tests add grill-me too, so count from here.
+  await page.goto("/discover");
+  const grillMe = trendingEntry(page, "grill-me");
+  await expect(grillMe).toContainText(/\d+ adds? this week/);
+  const adds = (await grillMe.textContent())?.match(/(\d+) adds? this week/);
+  const before = Number(adds?.[1]);
+  expect(before).toBeGreaterThan(0);
+
+  // Adding it again makes another copy, but they're still one person.
+  await page.goto(`/discover/${CATALOG.grillMe}`);
+  await page.getByRole("button", { name: "Add to my library" }).click();
+  await expect(toast(page, "Added “grill-me” to your library")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "grill-me (2)" }),
+  ).toBeVisible();
+  await page.goto("/discover");
+  await expect(grillMe).toContainText(
+    before === 1 ? "1 add this week" : `${before} adds this week`,
+  );
 });
 
 test("export a skill for Claude Code", async ({ page }) => {

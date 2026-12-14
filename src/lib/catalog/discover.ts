@@ -8,13 +8,23 @@ import { searchWords } from "@/lib/search";
 
 import { type CatalogAuthor, catalogAuthor } from "./attribution";
 import { copyableItem, libraryCopy, libraryCopyNote } from "./copies";
-import type { DiscoverParams } from "./discover-params";
+import {
+  type DiscoverParams,
+  discoverSort,
+  hasDiscoverFilters,
+} from "./discover-params";
 
 // Reading the catalog for Discover (PRO-58), and copying an item into
-// someone's library. The catalog is the same for everyone and nobody's data,
-// so these take no user, except to copy; pages call them through
-// ./queries.ts, which checks the session. Only items and sources whose
-// `hiddenAt` is null are ever shown.
+// someone's library, which Trending counts (PRO-59). The catalog is the same
+// for everyone and nobody's data, so these take no user, except to copy;
+// pages call them through ./queries.ts, which checks the session. Only items
+// and sources whose `hiddenAt` is null are ever shown.
+
+/** How many days of adds Trending counts. */
+export const TRENDING_DAYS = 7;
+
+/** How many items Trending this week shows. */
+export const TRENDING_SIZE = 5;
 
 /** What Discover shows: items not hidden, from sources not hidden. */
 const VISIBLE = {
@@ -49,14 +59,57 @@ export type CatalogListItem = {
   author: CatalogAuthor;
 };
 
+/** An item in Discover's list, with what Trending counts. */
+export type DiscoverItem = CatalogListItem & {
+  /** How many people added it to their library in the last 7 days. */
+  addsThisWeek: number;
+};
+
 export type DiscoverPage = {
-  /** The items that match, most stars first. */
-  items: CatalogListItem[];
+  /** The items that match, in the params' sort. */
+  items: DiscoverItem[];
+  /**
+   * Trending this week: up to 5 items added in the last 7 days, highest
+   * score first. Empty when the page is searched or filtered.
+   */
+  trending: DiscoverItem[];
   /** Every workflow tag on Discover, A to Z, for the filter. */
   tags: string[];
   /** Every source on Discover, most stars first, for the filter. */
   sources: CatalogSourceRef[];
 };
+
+type TrendingRow = { id: string; adds: number; score: number };
+
+/**
+ * Every item Discover shows, with its adds in the 7 days before `now` and
+ * its trending score, highest first. The score is those adds plus the log
+ * (base 10) of its source's stars plus one, so one add this week counts as
+ * much as ten times the stars, and a huge repo doesn't always win. With no
+ * adds it's the stars' order. Ties go to more stars, then the name.
+ */
+export async function getTrendingScores(
+  now = new Date(),
+): Promise<TrendingRow[]> {
+  const since = new Date(now.getTime() - TRENDING_DAYS * 24 * 60 * 60 * 1000);
+  // Prisma keeps times in UTC in columns without a time zone; the cast reads
+  // `since` the same way whatever the connection's time zone is.
+  return prisma.$queryRaw<TrendingRow[]>`
+    SELECT
+      i."id",
+      COUNT(a."userId")::int AS "adds",
+      (COUNT(a."userId") + LOG(s."stars" + 1.0))::float8 AS "score"
+    FROM "CatalogItem" AS i
+    JOIN "CatalogSource" AS s ON s."key" = i."sourceKey"
+    LEFT JOIN "CatalogAdd" AS a
+      ON a."itemId" = i."id"
+      AND a."createdAt" > (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND a."createdAt" <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    WHERE i."hiddenAt" IS NULL AND s."hiddenAt" IS NULL
+    GROUP BY i."id", s."stars"
+    ORDER BY "score" DESC, s."stars" DESC, i."name" ASC, i."id" ASC
+  `;
+}
 
 /** The words of a search, each in the item's name or description. */
 function searchWhere(search: string | undefined) {
@@ -69,13 +122,17 @@ function searchWhere(search: string | undefined) {
 }
 
 /**
- * The items Discover lists for these params, sorted by their repo's stars
- * (until Trending replaces that, PRO-59), and what the filters offer.
+ * The items Discover lists for these params, in their sort: Trending (see
+ * getTrendingScores), most stars, or newest to the catalog. Also Trending
+ * this week, unless the page is searched or filtered, and what the filters
+ * offer.
  */
 export async function getDiscoverPage(
   params: DiscoverParams,
+  now = new Date(),
 ): Promise<DiscoverPage> {
-  const [rows, tagRows, sources] = await Promise.all([
+  const sort = discoverSort(params);
+  const [rows, scores, tagRows, sources] = await Promise.all([
     prisma.catalogItem.findMany({
       where: {
         ...VISIBLE,
@@ -83,9 +140,13 @@ export async function getDiscoverPage(
         ...(params.source !== undefined && { sourceKey: params.source }),
         AND: searchWhere(params.search),
       },
-      orderBy: [{ source: { stars: "desc" } }, { name: "asc" }, { id: "asc" }],
+      orderBy:
+        sort === "newest"
+          ? [{ createdAt: "desc" }, { name: "asc" }, { id: "asc" }]
+          : [{ source: { stars: "desc" } }, { name: "asc" }, { id: "asc" }],
       select: listSelect,
     }),
+    getTrendingScores(now),
     prisma.catalogItem.findMany({ where: VISIBLE, select: { tags: true } }),
     prisma.catalogSource.findMany({
       where: { hiddenAt: null, items: { some: { hiddenAt: null } } },
@@ -93,11 +154,32 @@ export async function getDiscoverPage(
       select: sourceSelect,
     }),
   ]);
+
+  const rank = new Map(scores.map((row, index) => [row.id, index]));
+  const adds = new Map(scores.map((row) => [row.id, row.adds]));
+  const items: DiscoverItem[] = rows.map((row) => ({
+    ...row,
+    author: catalogAuthor(row.source.key, row.source.repo),
+    addsThisWeek: adds.get(row.id) ?? 0,
+  }));
+  if (sort === "trending") {
+    // An item added since the scores were read goes last.
+    const order = (item: DiscoverItem) => rank.get(item.id) ?? Infinity;
+    items.sort((a, b) => order(a) - order(b));
+  }
+
+  // Unfiltered, the list has every item the scores do.
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const trending = hasDiscoverFilters(params)
+    ? []
+    : scores
+        .filter((row) => row.adds > 0)
+        .slice(0, TRENDING_SIZE)
+        .flatMap((row) => byId.get(row.id) ?? []);
+
   return {
-    items: rows.map((row) => ({
-      ...row,
-      author: catalogAuthor(row.source.key, row.source.repo),
-    })),
+    items,
+    trending,
     tags: [...new Set(tagRows.flatMap((row) => row.tags))].sort((a, b) =>
       a.localeCompare(b, "en"),
     ),
@@ -159,8 +241,10 @@ export class CatalogCopyError extends Error {
 /**
  * Adds an item to the user's own library as a prompt, unfiled, whose
  * description says where it came from (see libraryCopy). The copy isn't
- * linked to the item. Throws CatalogCopyError when it can't be copied.
- * Returns the new prompt's ID.
+ * linked to the item. Records the add for Trending, once per person: adding
+ * it again makes another copy but leaves the first add's time as it was.
+ * Throws CatalogCopyError when it can't be copied. Returns the new prompt's
+ * ID.
  */
 export async function copyCatalogItemToOwnLibrary(
   userId: string,
@@ -175,5 +259,15 @@ export async function copyCatalogItemToOwnLibrary(
   if (copy.body.length > PROMPT_LIMITS.body) {
     throw new CatalogCopyError("too_long");
   }
-  return addToOwnLibrary(userId, copy, libraryCopyNote(copyable.repo), now);
+  return addToOwnLibrary(
+    userId,
+    copy,
+    libraryCopyNote(copyable.repo),
+    now,
+    (tx) =>
+      tx.catalogAdd.createMany({
+        data: [{ itemId: item.id, userId, createdAt: now }],
+        skipDuplicates: true,
+      }),
+  );
 }

@@ -67,6 +67,18 @@ describe("CatalogCard", () => {
     expect(screen.getByText("License not confirmed")).toBeVisible();
     expect(screen.queryByRole("list", { name: "Workflow tags" })).toBeNull();
   });
+
+  it("shows its adds this week, if it has any", () => {
+    const { rerender } = render(
+      <CatalogCard item={{ ...item, addsThisWeek: 3 }} params={{}} />,
+    );
+    expect(screen.getByText("Author").closest("dl")).toHaveTextContent(
+      "Trending3 adds this week",
+    );
+
+    rerender(<CatalogCard item={{ ...item, addsThisWeek: 0 }} params={{}} />);
+    expect(screen.queryByText(/this week/)).toBeNull();
+  });
 });
 
 describe("formatStars", () => {

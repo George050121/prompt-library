@@ -19,8 +19,11 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import {
+  DISCOVER_SORT_LABELS,
+  DISCOVER_SORTS,
   type DiscoverParams,
   discoverHref,
+  discoverSort,
   hasDiscoverFilters,
 } from "@/lib/catalog/discover-params";
 import { MAX_SEARCH_LENGTH, normalizeSearch } from "@/lib/search";
@@ -30,10 +33,10 @@ import { cn } from "@/lib/utils";
 export const SEARCH_DELAY_MS = 300;
 
 /**
- * Discover's search box and its workflow and source filters. Each change goes
- * into the URL, so a view can be bookmarked and shared, and Back undoes it.
- * Typing searches once it pauses, or at once with Enter. Before the page's
- * code loads, it's a plain form that does the same.
+ * Discover's search box, its workflow and source filters, and its sort. Each
+ * change goes into the URL, so a view can be bookmarked and shared, and Back
+ * undoes it. Typing searches once it pauses, or at once with Enter. Before
+ * the page's code loads, it's a plain form that does the same.
  */
 export function DiscoverFilters({
   params,
@@ -98,8 +101,8 @@ export function DiscoverFilters({
     timer.current = window.setTimeout(() => search(text), SEARCH_DELAY_MS);
   }
 
-  // A filter keeps what's typed, even if it hasn't been searched yet.
-  function filter(change: Pick<DiscoverParams, "tag" | "source">) {
+  // A filter or sort keeps what's typed, even if it hasn't been searched yet.
+  function filter(change: Pick<DiscoverParams, "tag" | "source" | "sort">) {
     go({ ...current, search: normalizeSearch(value), ...change });
   }
 
@@ -183,6 +186,28 @@ export function DiscoverFilters({
         </NativeSelect>
       </div>
 
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-sort`}>Sort</Label>
+        <NativeSelect
+          id={`${id}-sort`}
+          name="sort"
+          value={discoverSort(current)}
+          onChange={(event) => {
+            const sort = event.target.value;
+            filter({
+              sort: sort === "stars" || sort === "newest" ? sort : undefined,
+            });
+          }}
+          className="w-full sm:w-40"
+        >
+          {DISCOVER_SORTS.map((sort) => (
+            <NativeSelectOption key={sort} value={sort}>
+              {DISCOVER_SORT_LABELS[sort]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
+
       <div className="flex items-center gap-2">
         {hasDiscoverFilters(current) ? (
           <Button
@@ -190,7 +215,8 @@ export function DiscoverFilters({
             variant="ghost"
             onClick={() => {
               setValue("");
-              go({});
+              // Clears the search and filters, not the sort.
+              go({ sort: current.sort });
               searchInput.current?.focus();
             }}
           >
