@@ -1,4 +1,4 @@
-import { Star, TrendingUp } from "lucide-react";
+import { CirclePlay, Star, TrendingUp } from "lucide-react";
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +53,25 @@ export function AddsThisWeek({
     <span className={cn("inline-flex items-center gap-1", className)}>
       <TrendingUp className="size-3.5" aria-hidden />
       {pluralize(count, "add")} this week
+    </span>
+  );
+}
+
+/**
+ * That an item has videos on how to use it (PRO-60): a play icon and
+ * "Video", or "2 videos". Label it "Videos".
+ */
+export function VideoCount({
+  count,
+  className,
+}: {
+  count: number;
+  className?: string;
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <CirclePlay className="size-3.5" aria-hidden />
+      {count === 1 ? "Video" : pluralize(count, "video")}
     </span>
   );
 }

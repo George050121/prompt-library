@@ -2,7 +2,9 @@
 // reads it from GitHub; the tests can't, so global-setup.ts writes this one
 // in their database instead, replacing whatever was there. It's the same for
 // every test, and no test changes it, except that adding grill-me to a
-// library counts toward Trending (PRO-59).
+// library counts toward Trending (PRO-59). tdd has videos (PRO-60), which
+// the tests never load from YouTube or Bilibili: fixtures.ts stands in for
+// both.
 import type { Client } from "pg";
 
 import { E2E_EMAIL_DOMAIN } from "./settings";
@@ -13,6 +15,8 @@ export const CATALOG = {
   grillMe: "e2e-grill-me",
   /** Matt Pocock's pr: credits another author, so it's only a link. */
   pr: "e2e-pr",
+  /** Matt Pocock's tdd: has a video on YouTube and one on Bilibili. */
+  tdd: "e2e-tdd",
   /**
    * Anthropic's docx, Apache-2.0. The most stars, and three people added it
    * this week, so it trends first, even if the tests add grill-me a few
@@ -36,6 +40,24 @@ export const GRILL_ME_SKILL = [
   "Ask one question at a time, and wait for my answer.",
   "",
 ].join("\n");
+
+/** tdd's videos, as the sync saves them: made-up IDs, never loaded. */
+export const TDD_VIDEOS = {
+  youtube: {
+    site: "youtube",
+    id: "e2eTddVideo",
+    title: "Red, green, refactor with an agent",
+    start: 90,
+    thumbnail: null,
+  },
+  bilibili: {
+    site: "bilibili",
+    id: "BV1e2eTddVdo",
+    title: "TDD 实战",
+    start: null,
+    thumbnail: "https://i0.hdslb.com/bfs/archive/e2e-tdd.jpg",
+  },
+} as const;
 
 const MATT = "https://github.com/mattpocock/skills";
 const ANTHROPIC = "https://github.com/anthropics/skills";
@@ -79,7 +101,7 @@ export async function seedCatalog(db: Client) {
       tags: ["coding", "planning"],
     },
     {
-      id: "e2e-tdd",
+      id: CATALOG.tdd,
       sourceKey: "mattpocock-skills",
       path: "skills/engineering/tdd",
       name: "tdd",
@@ -89,6 +111,7 @@ export async function seedCatalog(db: Client) {
       url: `${MATT}/tree/main/skills/engineering/tdd`,
       licenseUrl: `${MATT}/blob/main/LICENSE`,
       tags: ["coding", "testing"],
+      videos: [TDD_VIDEOS.youtube, TDD_VIDEOS.bilibili],
     },
     {
       id: CATALOG.pr,
@@ -145,8 +168,8 @@ export async function seedCatalog(db: Client) {
     new Date(Date.now() - minutes * 60_000).toISOString();
   for (const [index, item] of items.entries()) {
     await db.query(
-      `INSERT INTO "CatalogItem" (id, "sourceKey", path, name, description, content, license, url, "licenseUrl", tags, "hiddenAt", "createdAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      `INSERT INTO "CatalogItem" (id, "sourceKey", path, name, description, content, license, url, "licenseUrl", tags, videos, "hiddenAt", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         item.id,
         item.sourceKey,
@@ -158,6 +181,7 @@ export async function seedCatalog(db: Client) {
         item.url,
         item.licenseUrl,
         item.tags,
+        JSON.stringify("videos" in item ? item.videos : []),
         "hiddenAt" in item ? item.hiddenAt : null,
         minutesAgo(items.length - index),
         now,

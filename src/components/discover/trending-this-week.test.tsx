@@ -5,7 +5,13 @@ import type { DiscoverItem } from "@/lib/catalog/discover";
 
 import { TrendingThisWeek } from "./trending-this-week";
 
-function entry(id: string, name: string, adds: number, stars: number) {
+function entry(
+  id: string,
+  name: string,
+  adds: number,
+  stars: number,
+  videoCount = 0,
+) {
   return {
     id,
     name,
@@ -19,6 +25,7 @@ function entry(id: string, name: string, adds: number, stars: number) {
       avatarUrl: null,
     },
     addsThisWeek: adds,
+    videoCount,
   } satisfies DiscoverItem;
 }
 
@@ -42,6 +49,18 @@ describe("TrendingThisWeek", () => {
     expect(first).toHaveTextContent("Trending3 adds this week");
     expect(first).toHaveTextContent("Stars12.3K");
     expect(second).toHaveTextContent("Trending1 add this week");
+    expect(first).not.toHaveTextContent("Video");
+  });
+
+  it("shows a play badge on an entry with videos", () => {
+    render(
+      <TrendingThisWeek items={[entry("c1", "grill-me", 3, 12_345, 1)]} />,
+    );
+    expect(
+      within(
+        screen.getByRole("list", { name: "Trending this week" }),
+      ).getByRole("listitem"),
+    ).toHaveTextContent("VideosVideo");
   });
 
   it("says when nothing's been added this week", () => {

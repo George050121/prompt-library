@@ -6,6 +6,7 @@ import { Suspense } from "react";
 
 import { CatalogItemActions } from "@/components/discover/catalog-item-actions";
 import { WorkflowTags } from "@/components/discover/catalog-meta";
+import { VideoPlayer } from "@/components/discover/video-player";
 import { PersonAvatar } from "@/components/person-avatar";
 import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,7 +21,8 @@ const link = "underline-offset-4 hover:underline";
 
 // One skill or prompt on Discover (PRO-58): its full text when its license
 // lets Prompt Library copy it, otherwise a link to it. Either way, who made
-// it, where it's from and its license.
+// it, where it's from and its license, and any videos on how to use it
+// (PRO-60).
 export default function CatalogItemPage({
   params,
 }: PageProps<"/discover/[id]">) {
@@ -85,6 +87,8 @@ async function CatalogItemDetails({
             ) : null}
             <WorkflowTags tags={item.tags} />
           </header>
+
+          {item.videos.length > 0 ? <VideoPlayer videos={item.videos} /> : null}
 
           {item.content !== null ? (
             <section aria-label="Skill text">

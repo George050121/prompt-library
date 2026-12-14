@@ -3,7 +3,7 @@ import { useId } from "react";
 
 import type { DiscoverItem } from "@/lib/catalog/discover";
 
-import { AddsThisWeek, Stars } from "./catalog-meta";
+import { AddsThisWeek, Stars, VideoCount } from "./catalog-meta";
 
 /**
  * Trending this week, at the top of Discover (PRO-59): the items people added
@@ -77,6 +77,14 @@ function TrendingCard({ item, rank }: { item: DiscoverItem; rank: number }) {
               <Stars count={item.source.stars} />
             </dd>
           </div>
+          {item.videoCount > 0 ? (
+            <div className="text-muted-foreground">
+              <dt className="sr-only">Videos</dt>
+              <dd>
+                <VideoCount count={item.videoCount} />
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </div>
     </article>

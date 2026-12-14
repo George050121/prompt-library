@@ -16,6 +16,7 @@ import { frontMatterAllows, isCopyable, isLicenseFileName } from "./license";
 import { parseSkillFile } from "./skill-file";
 import { type CatalogSourceConfig, LINK_ONLY, NOTICE } from "./sources";
 import { termsStatement } from "./terms";
+import { type CatalogVideo, catalogVideo } from "./videos";
 
 /** A catalog item's fields that come from its source. */
 export type CatalogItemData = {
@@ -27,6 +28,8 @@ export type CatalogItemData = {
   url: string;
   licenseUrl: string | null;
   tags: string[];
+  /** Videos on how to use it, from ./sources.ts. */
+  videos: CatalogVideo[];
 };
 
 // Long enough for any real description; stops a runaway one filling a card.
@@ -95,6 +98,9 @@ function buildItem(
     tags: [
       ...new Set([...source.tags, ...(source.itemTags?.[skill.folder] ?? [])]),
     ],
+    videos: (source.itemVideos?.[skill.folder] ?? []).flatMap(
+      (video) => catalogVideo(video) ?? [],
+    ),
   };
 }
 

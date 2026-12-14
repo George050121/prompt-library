@@ -16,6 +16,7 @@ import {
   type RepoSnapshot,
 } from "./github";
 import { CATALOG_SOURCES, type CatalogSourceConfig } from "./sources";
+import { readVideos, sameVideos } from "./videos";
 
 // The daily sync for Discover (PRO-57): reads every source in the catalog
 // file from GitHub and brings the catalog tables up to date. Run by Vercel
@@ -239,7 +240,10 @@ async function syncSource(
   };
 }
 
-function changed(current: CatalogItemData, next: CatalogItemData): boolean {
+function changed(
+  current: Omit<CatalogItemData, "videos"> & { videos: unknown },
+  next: CatalogItemData,
+): boolean {
   return (
     current.name !== next.name ||
     current.description !== next.description ||
@@ -247,7 +251,9 @@ function changed(current: CatalogItemData, next: CatalogItemData): boolean {
     current.license !== next.license ||
     current.url !== next.url ||
     current.licenseUrl !== next.licenseUrl ||
-    current.tags.join("\n") !== next.tags.join("\n")
+    current.tags.join("\n") !== next.tags.join("\n") ||
+    // Postgres keeps JSON's keys in an order of its own, so compare videos.
+    !sameVideos(readVideos(current.videos), next.videos)
   );
 }
 

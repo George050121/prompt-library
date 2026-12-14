@@ -32,8 +32,38 @@ const source: CatalogSourceConfig = {
   author: { name: "Someone", url: "https://github.com/someone" },
   tags: ["coding"],
   itemTags: { tdd: ["testing"] },
+  itemVideos: {
+    tdd: [
+      {
+        title: "TDD with an agent",
+        url: "https://youtu.be/dQw4w9WgXcQ?t=90",
+      },
+      {
+        title: "TDD 教程",
+        url: "https://www.bilibili.com/video/BV1GJ411x7h7",
+        thumbnail: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+      },
+    ],
+  },
   licenses: { [blobSha(APACHE_LICENSE)]: "Apache-2.0" },
 };
+
+const TDD_VIDEOS = [
+  {
+    site: "youtube",
+    id: "dQw4w9WgXcQ",
+    title: "TDD with an agent",
+    start: 90,
+    thumbnail: null,
+  },
+  {
+    site: "bilibili",
+    id: "BV1GJ411x7h7",
+    title: "TDD 教程",
+    start: null,
+    thumbnail: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+  },
+];
 
 const other: CatalogSourceConfig = {
   ...source,
@@ -41,6 +71,7 @@ const other: CatalogSourceConfig = {
   repo: "other/skills",
   tags: [],
   itemTags: {},
+  itemVideos: {},
   licenses: { [blobSha(MIT_LICENSE)]: "MIT" },
 };
 
@@ -145,6 +176,7 @@ describe("syncCatalog", () => {
         license: null,
         licenseUrl: null,
         tags: ["coding"],
+        videos: [],
         hiddenAt: null,
       },
       {
@@ -156,6 +188,7 @@ describe("syncCatalog", () => {
         licenseUrl:
           "https://github.com/someone/skills/blob/main/skills/tdd/LICENSE",
         tags: ["coding", "testing"],
+        videos: TDD_VIDEOS,
       },
     ]);
   });
@@ -173,6 +206,25 @@ describe("syncCatalog", () => {
     expect(
       await prisma.catalogItem.findMany({ orderBy: { path: "asc" } }),
     ).toEqual(before);
+  });
+
+  it("updates a skill's videos when the catalog file changes them", async () => {
+    await sync([repo(), otherRepo]);
+    const [, before] = await items();
+
+    clock = new Date("2026-12-13T05:00:00Z");
+    const reordered: CatalogSourceConfig = {
+      ...source,
+      itemVideos: { tdd: [...source.itemVideos!.tdd!].reverse() },
+    };
+    await sync([repo(), otherRepo], [reordered, other]);
+    const [, after] = await items();
+    expect(after!.videos).toEqual([...TDD_VIDEOS].reverse());
+    expect(after!.updatedAt).not.toEqual(before!.updatedAt);
+
+    await sync([repo(), otherRepo], [{ ...source, itemVideos: {} }, other]);
+    const [, none] = await items();
+    expect(none!.videos).toEqual([]);
   });
 
   it("updates a skill whose text changed", async () => {

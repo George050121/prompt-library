@@ -101,12 +101,13 @@ for (const theme of ["light", "dark"] as const) {
         // An invite link that doesn't work.
         `/join/${"x".repeat(43)}`,
         // Discover: filtered, with nothing found, an entry with its text,
-        // one that's only a link, and one that's gone.
+        // one with videos, one that's only a link, and one that's gone.
         "/discover",
         "/discover?sort=newest",
         "/discover?tag=coding&source=mattpocock-skills",
         "/discover?q=nothing+like+this",
         `/discover/${CATALOG.grillMe}`,
+        `/discover/${CATALOG.tdd}`,
         `/discover/${CATALOG.pr}`,
         `/discover/${CATALOG.hidden}`,
       ];

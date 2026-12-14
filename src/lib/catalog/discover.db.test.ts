@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { getPrompt } from "@/lib/prompts/service";
 
@@ -55,6 +56,7 @@ function item(
     tags: string[];
     hiddenAt: Date;
     createdAt: Date;
+    videos: Prisma.InputJsonValue;
   }> = {},
 ) {
   return {
@@ -102,6 +104,12 @@ beforeEach(async () => {
         license: "MIT",
         tags: ["coding", "planning"],
         createdAt: new Date("2026-12-01T06:00:00Z"),
+        // With a row that isn't a video it can play, which it leaves out.
+        videos: [
+          GRILL_ME_VIDEOS[0]!,
+          { site: "vimeo", id: "1", title: "Elsewhere", start: null },
+          GRILL_ME_VIDEOS[1]!,
+        ],
       }),
       item("mattpocock-skills", "tdd", {
         description: "Red, green, refactor.",
@@ -132,6 +140,23 @@ afterAll(async () => {
   await prisma.catalogSource.deleteMany();
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 });
+
+const GRILL_ME_VIDEOS = [
+  {
+    site: "youtube",
+    id: "dQw4w9WgXcQ",
+    title: "Grilling a plan",
+    start: 90,
+    thumbnail: null,
+  },
+  {
+    site: "bilibili",
+    id: "BV1GJ411x7h7",
+    title: "grill-me 教程",
+    start: null,
+    thumbnail: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+  },
+];
 
 const names = (page: Awaited<ReturnType<typeof getDiscoverPage>>) =>
   page.items.map((entry) => entry.name);
@@ -178,6 +203,7 @@ describe("getDiscoverPage", () => {
         avatarUrl: "https://avatars.githubusercontent.com/mattpocock?s=96",
       },
       addsThisWeek: 0,
+      videoCount: 2,
     });
   });
 
@@ -357,6 +383,15 @@ describe("getCatalogItem", () => {
       syncedAt: new Date("2026-12-12T06:00:00Z"),
       source: { key: "mattpocock-skills", repo: "mattpocock/skills" },
       author: { name: "Matt Pocock" },
+      videos: GRILL_ME_VIDEOS,
+      videoCount: 2,
+    });
+  });
+
+  it("has no videos when none are listed", async () => {
+    expect(await getCatalogItem("mattpocock-skills-tdd")).toMatchObject({
+      videos: [],
+      videoCount: 0,
     });
   });
 

@@ -4,12 +4,12 @@ import { PersonAvatar } from "@/components/person-avatar";
 import type { CatalogListItem } from "@/lib/catalog/discover";
 import type { DiscoverParams } from "@/lib/catalog/discover-params";
 
-import { AddsThisWeek, Stars, WorkflowTags } from "./catalog-meta";
+import { AddsThisWeek, Stars, VideoCount, WorkflowTags } from "./catalog-meta";
 
 /**
  * One skill or prompt on Discover: its title, description, workflow tags,
- * author, source repo, stars and license, and its adds this week if it has
- * any. The whole card opens it (its title link is stretched over it); its
+ * author, source repo, stars and license, and its adds this week and videos
+ * if it has any. The whole card opens it (its title link is stretched over it); its
  * tags link to Discover filtered by them.
  */
 export function CatalogCard({
@@ -74,6 +74,14 @@ export function CatalogCard({
               <dt className="sr-only">Trending</dt>
               <dd>
                 <AddsThisWeek count={item.addsThisWeek} />
+              </dd>
+            </div>
+          ) : null}
+          {item.videoCount > 0 ? (
+            <div>
+              <dt className="sr-only">Videos</dt>
+              <dd>
+                <VideoCount count={item.videoCount} />
               </dd>
             </div>
           ) : null}
