@@ -22,6 +22,7 @@ const item: CatalogListItem = {
     url: "https://github.com/mattpocock",
     avatarUrl: null,
   },
+  videoCount: 0,
 };
 
 describe("CatalogCard", () => {
@@ -78,6 +79,20 @@ describe("CatalogCard", () => {
 
     rerender(<CatalogCard item={{ ...item, addsThisWeek: 0 }} params={{}} />);
     expect(screen.queryByText(/this week/)).toBeNull();
+  });
+
+  it("shows a play badge when it has videos", () => {
+    const { rerender } = render(
+      <CatalogCard item={{ ...item, videoCount: 1 }} params={{}} />,
+    );
+    const details = screen.getByText("Author").closest("dl")!;
+    expect(details).toHaveTextContent("VideosVideo");
+
+    rerender(<CatalogCard item={{ ...item, videoCount: 2 }} params={{}} />);
+    expect(details).toHaveTextContent("Videos2 videos");
+
+    rerender(<CatalogCard item={{ ...item, videoCount: 0 }} params={{}} />);
+    expect(screen.queryByText("Videos")).toBeNull();
   });
 });
 

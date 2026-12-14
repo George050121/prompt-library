@@ -20,6 +20,21 @@ const source: CatalogSourceConfig = {
   author: { name: "Someone", url: "https://github.com/someone" },
   tags: ["coding"],
   itemTags: { tdd: ["testing", "coding"] },
+  itemVideos: {
+    tdd: [
+      {
+        title: "TDD with an agent",
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s",
+      },
+      // A typo the catalog's tests would catch: left out.
+      { title: "Broken", url: "https://www.youtube.com/watch?v=nope" },
+      {
+        title: "TDD 教程",
+        url: "https://www.bilibili.com/video/BV1GJ411x7h7",
+        thumbnail: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+      },
+    ],
+  },
   licenses: {
     [MIT]: "MIT",
     [APACHE]: "Apache-2.0",
@@ -73,7 +88,28 @@ describe("buildItems", () => {
       url: "https://github.com/someone/skills/tree/main/skills/tdd",
       licenseUrl: "https://github.com/someone/skills/blob/main/LICENSE",
       tags: ["coding", "testing"],
+      videos: [
+        {
+          site: "youtube",
+          id: "dQw4w9WgXcQ",
+          title: "TDD with an agent",
+          start: 90,
+          thumbnail: null,
+        },
+        {
+          site: "bilibili",
+          id: "BV1GJ411x7h7",
+          title: "TDD 教程",
+          start: null,
+          thumbnail: "https://i0.hdslb.com/bfs/archive/cover.jpg",
+        },
+      ],
     });
+  });
+
+  it("gives videos only to the skills they're listed for", () => {
+    const [other] = build([{ path: "skills/grill-me", folder: "grill-me" }]);
+    expect(other!.videos).toEqual([]);
   });
 
   it("copies only when every license file is an approved version", () => {

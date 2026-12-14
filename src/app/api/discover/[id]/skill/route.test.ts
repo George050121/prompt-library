@@ -36,6 +36,8 @@ const item: CatalogItemDetails = {
   url: "https://github.com/mattpocock/skills/tree/main/skills/productivity/grill-me",
   licenseUrl: "https://github.com/mattpocock/skills/blob/main/LICENSE",
   syncedAt: null,
+  videos: [],
+  videoCount: 0,
 };
 
 function get(id = "c1") {

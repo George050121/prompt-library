@@ -2,13 +2,21 @@ import { readFile } from "node:fs/promises";
 
 import type { Page } from "@playwright/test";
 
-import { CATALOG, DOCX_ADDS, GRILL_ME_SKILL } from "../support/catalog";
-import { expect, test } from "../support/fixtures";
+import { expectNoViolations } from "../support/axe";
+import {
+  CATALOG,
+  DOCX_ADDS,
+  GRILL_ME_SKILL,
+  TDD_VIDEOS,
+} from "../support/catalog";
+import { expect, test, type VideoRequest } from "../support/fixtures";
+import { E2E_BASE_URL } from "../support/settings";
 import { promptDetails, promptText, toast } from "../support/library";
 
 // Discover (PRO-58): browsing the catalog of public skills, and taking one,
-// trending first (PRO-59). The catalog is the one e2e/support/catalog.ts
-// writes before the tests, with docx added by a few people this week.
+// trending first (PRO-59), and watching how to use one (PRO-60). The catalog
+// is the one e2e/support/catalog.ts writes before the tests, with docx added
+// by a few people this week and videos for tdd.
 
 const cards = (page: Page) =>
   page.getByRole("list", { name: "Skills" }).getByRole("heading");
@@ -187,6 +195,89 @@ test("browse, filter, search and open Discover", async ({ page }) => {
       page.getByRole("heading", { level: 1, name: "This isn’t on Discover" }),
     ).toBeVisible();
   }
+});
+
+test("watch how to use a skill, loading its player only on a click", async ({
+  page,
+  videoRequests,
+}) => {
+  const { youtube, bilibili } = TDD_VIDEOS;
+  const isPlayer = (request: VideoRequest) =>
+    /^https:\/\/(www\.youtube-nocookie\.com|player\.bilibili\.com)\//.test(
+      request.url,
+    );
+
+  // Cards with videos say so.
+  await page.goto("/discover");
+  const skills = page.getByRole("list", { name: "Skills" });
+  const card = (name: string) =>
+    skills
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("heading", { name }) });
+  await expect(card("tdd")).toContainText("2 videos");
+  await expect(card("grill-me")).not.toContainText(/video/i);
+
+  // The entry's page shows the first video's thumbnail, and nothing has
+  // loaded from either site but thumbnails, which don't say which page
+  // showed them.
+  await skills.getByRole("link", { name: "tdd" }).click();
+  await expect(page).toHaveURL(`/discover/${CATALOG.tdd}`);
+  const videos = page.getByRole("region", { name: "Videos" });
+  const play = videos.getByRole("button", {
+    name: `Play “${youtube.title}” from YouTube`,
+  });
+  await expect(play).toBeVisible();
+  await expect(videos.locator("iframe")).toHaveCount(0);
+  await expect
+    .poll(() => videoRequests.map((request) => request.url))
+    .toContain(`https://i.ytimg.com/vi/${youtube.id}/hqdefault.jpg`);
+  expect(videoRequests.filter(isPlayer)).toEqual([]);
+  for (const request of videoRequests) expect(request.referer).toBeNull();
+
+  // Play loads YouTube's player from youtube-nocookie.com, from its start,
+  // telling it only which site it's on.
+  await play.click();
+  const player = videos.locator("iframe");
+  await expect(player).toHaveAttribute(
+    "src",
+    `https://www.youtube-nocookie.com/embed/${youtube.id}?autoplay=1&rel=0&start=90`,
+  );
+  await expect(player).toHaveAttribute("title", youtube.title);
+  await expect(
+    page.frameLocator("iframe").getByText("Stand-in player"),
+  ).toBeVisible();
+  expect(videoRequests.filter(isPlayer)).toEqual([
+    {
+      url: `https://www.youtube-nocookie.com/embed/${youtube.id}?autoplay=1&rel=0&start=90`,
+      referer: `${new URL(E2E_BASE_URL).origin}/`,
+    },
+  ]);
+  await expect(
+    videos.getByRole("link", { name: "Watch on YouTube" }),
+  ).toHaveAttribute(
+    "href",
+    `https://www.youtube.com/watch?v=${youtube.id}&t=90s`,
+  );
+
+  // Picking the other video plays it, from Bilibili's player.
+  const list = videos.getByRole("list", { name: "Pick a video" });
+  const other = list.getByRole("button", { name: new RegExp(bilibili.title) });
+  await other.click();
+  await expect(player).toHaveAttribute(
+    "src",
+    `https://player.bilibili.com/player.html?bvid=${bilibili.id}&autoplay=1`,
+  );
+  await expect(
+    page.frameLocator("iframe").getByText("Stand-in player"),
+  ).toBeVisible();
+  await expect(other).toHaveAttribute("aria-current", "true");
+  await expect(
+    videos.getByRole("link", { name: "Watch on Bilibili" }),
+  ).toHaveAttribute("href", `https://www.bilibili.com/video/${bilibili.id}`);
+
+  // Accessible with a player in the page too. The fixtures fail the test if
+  // any of this broke the Content Security Policy.
+  await expectNoViolations(page);
 });
 
 test("add a skill to my library, keeping its author and source", async ({

@@ -26,6 +26,12 @@
 //    with a warning, until the new version is reviewed.
 // 4. Check how many skills the sync copied. A skill whose license files
 //    grant different licenses stays a link, without a warning.
+//
+// Videos (PRO-60) that show how to use a skill go under `itemVideos`, from
+// YouTube or Bilibili, picked by hand like the sources: prefer the skill's
+// author, and watch it first. They show up on Discover after the next sync.
+
+import type { CatalogVideoConfig } from "./videos";
 
 export type CatalogSourceConfig = {
   /** Stays the same for good: it's saved in the database. */
@@ -44,6 +50,11 @@ export type CatalogSourceConfig = {
   tags: string[];
   /** More tags for some items, by subfolder name. */
   itemTags?: Record<string, string[]>;
+  /**
+   * Videos that show how to use some items, by subfolder name. Their page
+   * plays the first and lists the rest. See ./videos.ts.
+   */
+  itemVideos?: Record<string, CatalogVideoConfig[]>;
   /**
    * License files reviewed by hand, by git blob SHA: the SPDX id of the
    * license each one grants, NOTICE or LINK_ONLY. A skill's text is copied
@@ -86,6 +97,89 @@ export const CATALOG_SOURCES: CatalogSourceConfig[] = [
       "writing-for-agents": ["writing"],
       handoff: ["writing"],
     },
+    // Matt's own videos, from where the skill starts in those about several,
+    // and one in Chinese on Bilibili.
+    itemVideos: {
+      "grill-me": [
+        {
+          title: "5 Claude Code skills I use every single day",
+          url: "https://www.youtube.com/watch?v=EJyuu6zlQCg",
+          // The chapter "1:18 /grill-me".
+          start: 78,
+        },
+        {
+          title:
+            "17 万星 skills 里最火的一个：grill-me - 动手之前，先被 AI 问明白",
+          url: "https://www.bilibili.com/video/BV18pKy6oESJ",
+          thumbnail:
+            "https://i0.hdslb.com/bfs/archive/3050f9e1be69b79183e0f1eea25791e0086feea2.jpg",
+        },
+      ],
+      tdd: [
+        {
+          title: "Red Green Refactor is OP With Claude Code",
+          url: "https://www.youtube.com/watch?v=hYZdIwFIy-c",
+        },
+        {
+          title: "5 Claude Code skills I use every single day",
+          url: "https://www.youtube.com/watch?v=EJyuu6zlQCg",
+          // The chapter "8:29 /tdd".
+          start: 509,
+        },
+      ],
+      "to-spec": [
+        {
+          title:
+            "New Skills! v1.1 brings /wayfinder, /research, /implement, /to-spec, /to-tickets",
+          url: "https://www.youtube.com/watch?v=A8mokin_YOs",
+          // The chapter "0:37 /to-spec, /to-tickets".
+          start: 37,
+        },
+      ],
+      "to-tickets": [
+        {
+          title:
+            "New Skills! v1.1 brings /wayfinder, /research, /implement, /to-spec, /to-tickets",
+          url: "https://www.youtube.com/watch?v=A8mokin_YOs",
+          start: 37,
+        },
+      ],
+      pr: [
+        {
+          title: "New Skills! v1.3 brings /pr, /implement-spec, and /retro",
+          url: "https://www.youtube.com/watch?v=BsJGo1wFTvQ",
+          // The chapter "4:54 PR skill".
+          start: 294,
+        },
+      ],
+      triage: [
+        {
+          title: "Burn through the backlog from hell with /triage",
+          url: "https://www.youtube.com/watch?v=MzWIIlx0Gpc",
+        },
+      ],
+      teach: [
+        {
+          title: "Learn anything with the /teach skill",
+          url: "https://www.youtube.com/watch?v=s5T5oQJcJ6U",
+        },
+      ],
+      "writing-for-agents": [
+        {
+          title:
+            "New Skills! v1.2 brings /wait-what, /writing-for-agents, and fixes /grill-me",
+          url: "https://www.youtube.com/watch?v=gaDdrDdczO4",
+          // The chapter "6:27 Writing for agents skill".
+          start: 387,
+        },
+      ],
+      handoff: [
+        {
+          title: "/handoff is my new favourite skill",
+          url: "https://www.youtube.com/watch?v=dtAJ2dOd3ko",
+        },
+      ],
+    },
     licenses: {
       // LICENSE: the MIT License, "Copyright (c) 2026 Matt Pocock".
       f1dd2c09108dde1a5f56097cee8461b3ea834499: "MIT",
@@ -119,6 +213,21 @@ export const CATALOG_SOURCES: CatalogSourceConfig[] = [
       "mcp-builder": ["coding"],
       "claude-api": ["coding"],
       "skill-creator": ["writing"],
+    },
+    // Anthropic's own video, and a hands-on one in Chinese on Bilibili.
+    itemVideos: {
+      "skill-creator": [
+        {
+          title: "Creating custom Skills with Claude",
+          url: "https://www.youtube.com/watch?v=kS1MJFZWMq4",
+        },
+        {
+          title: "一天一个skill系列之skill-creator的使用",
+          url: "https://www.bilibili.com/video/BV1EiDFBxERD",
+          thumbnail:
+            "https://i2.hdslb.com/bfs/archive/bea94a80604bc4cd2c8c5cc32b14b76ae2da52f8.jpg",
+        },
+      ],
     },
     licenses: {
       // skills/*/LICENSE.txt, three versions of the Apache License 2.0:

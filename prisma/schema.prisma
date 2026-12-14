@@ -508,6 +508,10 @@ model CatalogItem {
   url         String
   licenseUrl  String?
   tags        String[]
+  // Videos on how to use it, from the catalog file (PRO-60): an array of
+  // { site, id, title, start, thumbnail }. Read it with readVideos in
+  // src/lib/catalog/videos.ts, which leaves out anything it can't play.
+  videos      Json      @default("[]")
   // Set when the source no longer has it, or the source left the catalog.
   // Hidden items come back if they reappear.
   hiddenAt    DateTime?

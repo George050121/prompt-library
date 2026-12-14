@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CATALOG_SOURCES } from "./sources";
+import { catalogVideo, parseVideoUrl } from "./videos";
 
 // Checks on the hand-written catalog file, so a typo fails here rather than
 // in the daily sync.
@@ -34,6 +35,38 @@ describe("CATALOG_SOURCES", () => {
         expect(license, source.key).toMatch(
           /^(?:notice|link only|[A-Za-z0-9.+-]+)$/,
         );
+      }
+    }
+  });
+
+  it("lists videos the player can play, each once per skill", () => {
+    for (const source of CATALOG_SOURCES) {
+      for (const [folder, videos] of Object.entries(source.itemVideos ?? {})) {
+        const where = `${source.key}/${folder}`;
+        expect(folder, where).toMatch(/^[^/]+$/);
+        expect(videos.length, where).toBeGreaterThan(0);
+        for (const video of videos) {
+          // Turned down for a URL that isn't one video on YouTube or
+          // Bilibili, an empty or long title, a bad start, or a thumbnail
+          // that isn't Bilibili's.
+          expect(catalogVideo(video), `${where}: ${video.url}`).not.toBeNull();
+        }
+        const ids = videos.map((video) => {
+          const { site, id } = parseVideoUrl(video.url)!;
+          return `${site}:${id}`;
+        });
+        expect(new Set(ids).size, where).toBe(ids.length);
+      }
+    }
+  });
+
+  it("gives Bilibili videos a cover, since it can't be worked out", () => {
+    for (const source of CATALOG_SOURCES) {
+      for (const [folder, videos] of Object.entries(source.itemVideos ?? {})) {
+        for (const video of videos) {
+          if (parseVideoUrl(video.url)?.site === "bilibili")
+            expect(video.thumbnail, `${source.key}/${folder}`).toBeDefined();
+        }
       }
     }
   });

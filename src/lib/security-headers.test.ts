@@ -13,7 +13,7 @@ function directives(policy: string): Record<string, string[]> {
 }
 
 describe("contentSecurityPolicy", () => {
-  it("keeps everything to this site, plus GitHub profile pictures", () => {
+  it("keeps everything to this site, plus GitHub profile pictures and Discover's videos", () => {
     expect(directives(contentSecurityPolicy({ dev: false }))).toEqual({
       "default-src": ["'self'"],
       "script-src": ["'self'", "'unsafe-inline'"],
@@ -23,14 +23,34 @@ describe("contentSecurityPolicy", () => {
         "blob:",
         "data:",
         "https://avatars.githubusercontent.com",
+        "https://i.ytimg.com",
+        "https://i0.hdslb.com",
+        "https://i1.hdslb.com",
+        "https://i2.hdslb.com",
       ],
       "font-src": ["'self'"],
+      "frame-src": [
+        "https://www.youtube-nocookie.com",
+        "https://player.bilibili.com",
+      ],
       "connect-src": ["'self'"],
       "object-src": ["'none'"],
       "base-uri": ["'self'"],
       "form-action": ["'self'"],
       "frame-ancestors": ["'none'"],
     });
+  });
+
+  it("frames only the YouTube and Bilibili players, not youtube.com or this site", () => {
+    const policy = directives(contentSecurityPolicy({ dev: false }));
+    expect(policy["frame-src"]).toEqual([
+      "https://www.youtube-nocookie.com",
+      "https://player.bilibili.com",
+    ]);
+    expect(policy["frame-src"]).not.toContain("'self'");
+    expect(policy["frame-src"]).not.toContain("https://www.youtube.com");
+    // Nobody may frame this site.
+    expect(policy["frame-ancestors"]).toEqual(["'none'"]);
   });
 
   it("allows eval only in development", () => {

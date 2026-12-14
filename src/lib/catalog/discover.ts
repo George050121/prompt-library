@@ -13,9 +13,11 @@ import {
   discoverSort,
   hasDiscoverFilters,
 } from "./discover-params";
+import { type CatalogVideo, readVideos } from "./videos";
 
 // Reading the catalog for Discover (PRO-58), and copying an item into
-// someone's library, which Trending counts (PRO-59). The catalog is the same
+// someone's library, which Trending counts (PRO-59), with each item's videos
+// (PRO-60). The catalog is the same
 // for everyone and nobody's data, so these take no user, except to copy;
 // pages call them through ./queries.ts, which checks the session. Only items
 // and sources whose `hiddenAt` is null are ever shown.
@@ -44,6 +46,7 @@ const listSelect = {
   description: true,
   license: true,
   tags: true,
+  videos: true,
   source: { select: sourceSelect },
 } satisfies Prisma.CatalogItemSelect;
 
@@ -57,7 +60,23 @@ export type CatalogListItem = {
   tags: string[];
   source: CatalogSourceRef;
   author: CatalogAuthor;
+  /** How many videos show how to use it, for the card's badge. */
+  videoCount: number;
 };
+
+/** A row read with listSelect, as Discover lists it. */
+function listItem<
+  Row extends { videos: Prisma.JsonValue; source: CatalogSourceRef },
+>({
+  videos,
+  ...row
+}: Row): Omit<Row, "videos"> & { author: CatalogAuthor; videoCount: number } {
+  return {
+    ...row,
+    author: catalogAuthor(row.source.key, row.source.repo),
+    videoCount: readVideos(videos).length,
+  };
+}
 
 /** An item in Discover's list, with what Trending counts. */
 export type DiscoverItem = CatalogListItem & {
@@ -158,8 +177,7 @@ export async function getDiscoverPage(
   const rank = new Map(scores.map((row, index) => [row.id, index]));
   const adds = new Map(scores.map((row) => [row.id, row.adds]));
   const items: DiscoverItem[] = rows.map((row) => ({
-    ...row,
-    author: catalogAuthor(row.source.key, row.source.repo),
+    ...listItem(row),
     addsThisWeek: adds.get(row.id) ?? 0,
   }));
   if (sort === "trending") {
@@ -195,6 +213,8 @@ export type CatalogItemDetails = CatalogListItem & {
   licenseUrl: string | null;
   /** When its source was last read from GitHub. */
   syncedAt: Date | null;
+  /** Videos on how to use it; its page plays the first. */
+  videos: CatalogVideo[];
 };
 
 /** An item Discover shows, with its text if it may be copied, or null. */
@@ -215,10 +235,9 @@ export async function getCatalogItem(
   if (!row) return null;
   const { syncedAt, ...source } = row.source;
   return {
-    ...row,
-    source,
+    ...listItem({ ...row, source }),
     syncedAt,
-    author: catalogAuthor(source.key, source.repo),
+    videos: readVideos(row.videos),
   };
 }
 

@@ -1,3 +1,4 @@
+import { VIDEO_FRAME_ORIGINS, VIDEO_IMAGE_ORIGINS } from "./catalog/videos";
 import { sentryOrigin } from "./monitoring";
 
 // The security headers on every response, set in next.config.ts. Imported
@@ -14,7 +15,9 @@ export type SecurityHeaderOptions = {
 
 /**
  * What the browser may load and where it may connect: this site, plus GitHub
- * profile pictures and, if monitoring is on, Sentry.
+ * profile pictures, the video players and thumbnails Discover shows from
+ * YouTube and Bilibili (./catalog/videos.ts) and, if monitoring is on,
+ * Sentry. Only those two video players may be framed.
  *
  * Inline scripts are allowed. Next.js puts each page's data in inline scripts,
  * and so does the theme script in the root layout. The usual way to allow only
@@ -42,8 +45,10 @@ export function contentSecurityPolicy({
       "blob:",
       "data:",
       "https://avatars.githubusercontent.com",
+      ...VIDEO_IMAGE_ORIGINS,
     ],
     "font-src": ["'self'"],
+    "frame-src": VIDEO_FRAME_ORIGINS,
     "connect-src": ["'self'", ...(sentry ? [sentry] : [])],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
