@@ -28,6 +28,7 @@ const searchBox = () =>
   screen.getByRole("searchbox", { name: "Search Discover" });
 const workflow = () => screen.getByRole("combobox", { name: "Workflow" });
 const source = () => screen.getByRole("combobox", { name: "Source" });
+const sort = () => screen.getByRole("combobox", { name: "Sort" });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -59,6 +60,40 @@ describe("DiscoverFilters", () => {
     expect(searchBox()).toHaveAttribute("name", "q");
     expect(workflow()).toHaveAttribute("name", "tag");
     expect(source()).toHaveAttribute("name", "source");
+    expect(sort()).toHaveAttribute("name", "sort");
+  });
+
+  it("sorts trending first unless another sort is chosen", () => {
+    renderFilters();
+    expect(sort()).toHaveValue("trending");
+    expect(
+      Array.from(sort().querySelectorAll("option"), (o) => o.textContent),
+    ).toEqual(["Trending", "Most stars", "Newest"]);
+  });
+
+  it("sorts, keeping the search and filters", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderFilters({ search: "tests", tag: "testing" });
+
+    await user.selectOptions(sort(), "newest");
+    expect(push).toHaveBeenLastCalledWith(
+      "/discover?q=tests&tag=testing&sort=newest",
+      { scroll: false },
+    );
+
+    rerender(
+      <DiscoverFilters
+        params={{ search: "tests", tag: "testing", sort: "newest" }}
+        tags={tags}
+        sources={sources}
+      />,
+    );
+    expect(sort()).toHaveValue("newest");
+    // Trending is the default, so it leaves the URL.
+    await user.selectOptions(sort(), "trending");
+    expect(push).toHaveBeenLastCalledWith("/discover?q=tests&tag=testing", {
+      scroll: false,
+    });
   });
 
   it("filters by workflow and by source, keeping the rest", async () => {
@@ -128,8 +163,21 @@ describe("DiscoverFilters", () => {
     expect(searchBox()).toHaveFocus();
   });
 
+  it("keeps the sort when clearing", async () => {
+    const user = userEvent.setup();
+    renderFilters({ tag: "coding", sort: "stars" });
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(push).toHaveBeenLastCalledWith("/discover?sort=stars", {
+      scroll: false,
+    });
+  });
+
   it("has no Clear when nothing is chosen", () => {
     renderFilters();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    // A sort isn't a filter.
+    renderFilters({ sort: "newest" });
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 

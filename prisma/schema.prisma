@@ -64,6 +64,8 @@ model User {
 
   workspaceMemberships WorkspaceMember[]
   workspaceInvites     WorkspaceInvite[]
+  // What they've added to their library from Discover (PRO-59).
+  catalogAdds          CatalogAdd[]
 }
 
 // A signed-in browser. `token` is the value of the session cookie.
@@ -513,6 +515,25 @@ model CatalogItem {
   updatedAt   DateTime  @updatedAt
 
   source CatalogSource @relation(fields: [sourceKey], references: [key], onDelete: Cascade)
+  adds   CatalogAdd[]
 
   @@unique([sourceKey, path])
+}
+
+// Who added a catalog item to their library from Discover, and when they
+// first did (PRO-59). One row per person per item, however often they add it,
+// so Trending counts people. It isn't linked to the copy, which they may
+// delete.
+model CatalogAdd {
+  itemId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  item CatalogItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, userId])
+  @@index([userId])
+  // Trending counts the adds of the last 7 days.
+  @@index([createdAt])
 }

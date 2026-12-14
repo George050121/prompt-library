@@ -4,24 +4,25 @@ import { PersonAvatar } from "@/components/person-avatar";
 import type { CatalogListItem } from "@/lib/catalog/discover";
 import type { DiscoverParams } from "@/lib/catalog/discover-params";
 
-import { Stars, WorkflowTags } from "./catalog-meta";
+import { AddsThisWeek, Stars, WorkflowTags } from "./catalog-meta";
 
 /**
  * One skill or prompt on Discover: its title, description, workflow tags,
- * author, source repo, stars and license. The whole card opens it (its title
- * link is stretched over it); its tags link to Discover filtered by them.
+ * author, source repo, stars and license, and its adds this week if it has
+ * any. The whole card opens it (its title link is stretched over it); its
+ * tags link to Discover filtered by them.
  */
 export function CatalogCard({
   item,
   params,
 }: {
-  item: CatalogListItem;
+  item: CatalogListItem & { addsThisWeek?: number };
   /** The page's search and filters, kept by the tag links. */
   params: DiscoverParams;
 }) {
   return (
     <article className="group/card relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-xs transition-colors hover:border-foreground/20 hover:bg-muted/30 has-[[data-card-link]:focus-visible]:border-ring has-[[data-card-link]:focus-visible]:ring-3 has-[[data-card-link]:focus-visible]:ring-ring/50">
-      <h2 className="line-clamp-2 leading-snug font-medium break-words">
+      <h3 className="line-clamp-2 leading-snug font-medium break-words">
         {/* Stretched over the whole card, so clicking anywhere opens it. The
             tag links sit above it. */}
         <Link
@@ -31,7 +32,7 @@ export function CatalogCard({
         >
           {item.name}
         </Link>
-      </h2>
+      </h3>
 
       <p className="line-clamp-3 text-sm break-words text-muted-foreground">
         {item.description || "No description."}
@@ -68,6 +69,14 @@ export function CatalogCard({
             <dt className="sr-only">License</dt>
             <dd>{item.license ?? "License not confirmed"}</dd>
           </div>
+          {item.addsThisWeek ? (
+            <div>
+              <dt className="sr-only">Trending</dt>
+              <dd>
+                <AddsThisWeek count={item.addsThisWeek} />
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </div>
     </article>

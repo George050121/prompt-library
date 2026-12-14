@@ -698,14 +698,17 @@ export async function copyToOwnLibrary(
  * Adds one prompt to the user's own library, unfiled, as importing it would:
  * a title they already have among their unfiled prompts gets a number, and
  * its first version gets `note`, such as where it came from. For copies of
- * things that aren't prompts, such as Discover's skills (PRO-58). Throws a
- * ZodError if the prompt breaks the import's limits. Returns its ID.
+ * things that aren't prompts, such as Discover's skills (PRO-58). `also`
+ * runs in the same transaction, such as to record where it came from
+ * (PRO-59). Throws a ZodError if the prompt breaks the import's limits.
+ * Returns its ID.
  */
 export async function addToOwnLibrary(
   userId: string,
   prompt: { title: string; body: string; description: string | null },
   note: string,
   now = new Date(),
+  also?: (tx: Db) => Promise<unknown>,
 ): Promise<string> {
   const bundle = importBundleSchema.parse({ prompts: [prompt] });
   return prisma.$transaction(async (tx) => {
@@ -718,6 +721,7 @@ export async function addToOwnLibrary(
       now,
       note,
     );
+    await also?.(tx);
     return createdIds[0]!;
   });
 }

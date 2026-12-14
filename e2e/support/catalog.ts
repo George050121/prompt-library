@@ -1,8 +1,11 @@
 // The catalog behind Discover (PRO-58), as the tests know it. The daily sync
 // reads it from GitHub; the tests can't, so global-setup.ts writes this one
 // in their database instead, replacing whatever was there. It's the same for
-// every test, and no test changes it.
+// every test, and no test changes it, except that adding grill-me to a
+// library counts toward Trending (PRO-59).
 import type { Client } from "pg";
+
+import { E2E_EMAIL_DOMAIN } from "./settings";
 
 /** The catalog's items the tests open by ID. */
 export const CATALOG = {
@@ -10,7 +13,11 @@ export const CATALOG = {
   grillMe: "e2e-grill-me",
   /** Matt Pocock's pr: credits another author, so it's only a link. */
   pr: "e2e-pr",
-  /** Anthropic's docx, Apache-2.0. */
+  /**
+   * Anthropic's docx, Apache-2.0. The most stars, and three people added it
+   * this week, so it trends first, even if the tests add grill-me a few
+   * times.
+   */
   docx: "e2e-docx",
   /** Gone from its source. */
   hidden: "e2e-hidden",
@@ -33,6 +40,14 @@ export const GRILL_ME_SKILL = [
 const MATT = "https://github.com/mattpocock/skills";
 const ANTHROPIC = "https://github.com/anthropics/skills";
 
+/** How many people added docx to their library this week. */
+export const DOCX_ADDS = 3;
+
+/**
+ * Writes the catalog, and the adds that make docx trend. Run after the
+ * tests' users are removed: the people who added docx are test users too,
+ * so the next run removes them.
+ */
 export async function seedCatalog(db: Client) {
   await db.query(`DELETE FROM "CatalogSource"`);
   // In UTC, as Prisma stores times: the columns have no time zone, so a Date
@@ -125,10 +140,13 @@ export async function seedCatalog(db: Client) {
       tags: ["planning"],
     },
   ];
-  for (const item of items) {
+  // Each item a minute newer than the one before, for the Newest sort.
+  const minutesAgo = (minutes: number) =>
+    new Date(Date.now() - minutes * 60_000).toISOString();
+  for (const [index, item] of items.entries()) {
     await db.query(
-      `INSERT INTO "CatalogItem" (id, "sourceKey", path, name, description, content, license, url, "licenseUrl", tags, "hiddenAt", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO "CatalogItem" (id, "sourceKey", path, name, description, content, license, url, "licenseUrl", tags, "hiddenAt", "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
         item.id,
         item.sourceKey,
@@ -141,8 +159,24 @@ export async function seedCatalog(db: Client) {
         item.licenseUrl,
         item.tags,
         "hiddenAt" in item ? item.hiddenAt : null,
+        minutesAgo(items.length - index),
         now,
       ],
+    );
+  }
+
+  const yesterday = minutesAgo(24 * 60);
+  for (let fan = 1; fan <= DOCX_ADDS; fan++) {
+    const id = `e2e-docx-fan-${fan}`;
+    await db.query(
+      `INSERT INTO "User" (id, name, email, "createdAt", "updatedAt")
+       VALUES ($1, $2, $3, $4, $4)`,
+      [id, `Docx fan ${fan}`, `docx-fan-${fan}@${E2E_EMAIL_DOMAIN}`, now],
+    );
+    await db.query(
+      `INSERT INTO "CatalogAdd" ("itemId", "userId", "createdAt")
+       VALUES ($1, $2, $3)`,
+      [CATALOG.docx, id, yesterday],
     );
   }
 }
